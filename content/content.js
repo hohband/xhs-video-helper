@@ -396,6 +396,7 @@
 
   /**
    * 从页面 DOM 提取当前笔记的视频相关信息
+   * 适配小红书新版页面（CSS-in-JS 随机类名）
    * @returns {object} 页面视频信息
    */
   function extractPageVideoInfo() {
@@ -406,40 +407,125 @@
       noteId: XhsUtils.extractNoteId(window.location.href)
     };
 
-    // 提取标题
-    const titleEl = document.querySelector(
-      '#detail-title, .note-content .title, [class*="title"], .note-item .title'
-    );
-    if (titleEl) {
-      info.title = titleEl.textContent?.trim() || '';
-    }
+    // ========== 策略 1: 从 window.__INITIAL_STATE__ 获取（最准确）==========
+    try {
+      const initialState = window.__INITIAL_STATE__;
+      if (initialState) {
+        // 尝试多种可能的数据路径
+        const noteData =
+          initialState?.note?.noteDetailMap?.[info.noteId]?.note ||
+          initialState?.note?.note ||
+          initialState?.noteData ||
+          initialState?.feed?.notes?.find(n => n.noteId === info.noteId) ||
+          initialState?.explore?.notes?.find(n => n.noteId === info.noteId);
 
-    // 提取作者
-    const authorEl = document.querySelector(
-      '.author-wrapper .username, .user-nickname, [class*="author"] [class*="name"], .author .name'
-    );
-    if (authorEl) {
-      info.author = authorEl.textContent?.trim() || '';
-    }
+        if (noteData) {
+          info.title = noteData.title || noteData.desc || '';
+          info.author = noteData.user?.nickname || noteData.user?.name || noteData.author || '';
+          info.cover = noteData.cover?.url || noteData.imageList?.[0]?.url || noteData.video?.cover?.url || '';
+          if (info.title || info.author) return info;
+        }
+      }
+    } catch (e) { /* 静默处理 */ }
 
-    // 提取封面
-    const coverEl = document.querySelector(
-      '.note-content img, .media-container img, [class*="cover"] img'
-    );
-    if (coverEl) {
-      info.cover = coverEl.src || '';
-    }
+    // ========== 策略 2: 从 JSON-LD 结构化数据获取 ==========
+    try {
+      const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+      for (const script of jsonLdScripts) {
+        const data = JSON.parse(script.textContent);
+        const videoObj = Array.isArray(data['@graph']) 
+          ? data['@graph'].find(item => item['@type'] === 'VideoObject')
+          : data['@type'] === 'VideoObject' ? data : null;
+        if (videoObj) {
+          info.title = videoObj.name || videoObj.headline || '';
+          info.author = videoObj.author?.name || '';
+          info.cover = videoObj.thumbnailUrl || '';
+          if (info.title || info.author) return info;
+        }
+      }
+    } catch (e) { /* 静默处理 */ }
 
-    // 如果在列表页，尝试从最近的有视频的卡片中提取信息
+    // ========== 策略 3: 从页面 script 标签中的 SSR 数据获取 ==========
+    try {
+      const scripts = document.querySelectorAll('script:not([src])');
+      for (const script of scripts) {
+        const text = script.textContent;
+        if (text.includes('noteId') && text.includes('title')) {
+          const match = text.match(/"title"\s*:\s*"([^"]{1,200})"/);
+          if (match && !info.title) info.title = match[1];
+          const authorMatch = text.match(/"nickname"\s*:\s*"([^"]{1,100})"/);
+          if (authorMatch && !info.author) info.author = authorMatch[1];
+        }
+      }
+    } catch (e) { /* 静默处理 */ }
+
+    // ========== 策略 4: 基于标签层级和文本内容的选择器 ==========
+
+    // 标题：优先 h1，其次找页面中最大的文本块（小红书标题通常在笔记头部）
     if (!info.title) {
-      const noteCard = document.querySelector('.note-item, [class*="note-item"], .feeds-container .note-item');
-      if (noteCard) {
-        const cardTitle = noteCard.querySelector('.title, [class*="title"]');
-        if (cardTitle) info.title = cardTitle.textContent?.trim() || '';
-        const cardAuthor = noteCard.querySelector('.author, [class*="author"] [class*="name"]');
-        if (cardAuthor) info.author = cardAuthor.textContent?.trim() || '';
-        const cardCover = noteCard.querySelector('img');
-        if (cardCover) info.cover = cardCover.src || '';
+      const h1 = document.querySelector('h1');
+      if (h1) {
+        info.title = h1.textContent?.trim() || '';
+      } else {
+        // 找页面上文字内容最多的 span/div（小红书新版标题通常在一个独立的文本块中）
+        const textBlocks = Array.from(document.querySelectorAll('span, div'))
+          .filter(el => {
+            const text = el.textContent?.trim() || '';
+            return text.length >= 5 && text.length <= 200 &&
+              el.children.length <= 3 && // 不要嵌套太深的容器
+              !el.querySelector('img, video, button, a'); // 不包含多媒体或交互元素
+          })
+          .sort((a, b) => (b.textContent?.length || 0) - (a.textContent?.length || 0));
+        if (textBlocks.length > 0) {
+          info.title = textBlocks[0].textContent?.trim() || '';
+        }
+      }
+    }
+
+    // 作者：找头像旁边的昵称文字
+    if (!info.author) {
+      // 策略 4a: 找与头像图片相邻的文本元素
+      const avatars = document.querySelectorAll('img[src*="avatar"], img[alt*="头像"], [style*="avatar"]');
+      for (const avatar of avatars) {
+        const parent = avatar.closest('a, div, span');
+        if (parent) {
+          const siblings = parent.querySelectorAll('span, div');
+          for (const sib of siblings) {
+            const text = sib.textContent?.trim() || '';
+            if (text.length >= 1 && text.length <= 30 && text !== info.title) {
+              info.author = text;
+              break;
+            }
+          }
+          if (info.author) break;
+        }
+      }
+      // 策略 4b: 找页面上较短的文字（可能是昵称）
+      if (!info.author) {
+        const shortTexts = Array.from(document.querySelectorAll('span, div, a'))
+          .map(el => el.textContent?.trim() || '')
+          .filter(text => text.length >= 1 && text.length <= 20 && text !== info.title)
+          .filter((v, i, a) => a.indexOf(v) === i); // 去重
+        if (shortTexts.length > 0) {
+          info.author = shortTexts[0];
+        }
+      }
+    }
+
+    // 封面：找页面上最大的图片（排除头像、图标）
+    if (!info.cover) {
+      const images = Array.from(document.querySelectorAll('img'))
+        .filter(img => {
+          const src = img.src || '';
+          return src.length > 0 &&
+            !src.includes('avatar') &&
+            !src.includes('icon') &&
+            !src.includes('logo') &&
+            img.naturalWidth > 200; // 排除小图标
+        })
+        .sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
+      if (images.length > 0) {
+        info.cover = images[0].src;
       }
     }
 
@@ -466,10 +552,11 @@
                 shouldRedetect = true;
                 break;
               }
-              // 检查是否有新增的笔记卡片（可能包含视频）
-              if (node.classList?.contains('note-item') ||
-                  node.querySelector?.('[class*="note-item"]') ||
-                  node.querySelector?.('[class*="video"]')) {
+              // 检查是否有新增的笔记卡片或媒体内容（适配随机类名）
+              const html = node.outerHTML?.toLowerCase() || '';
+              if (html.includes('<video') ||
+                  html.includes('img') && html.includes('span') ||
+                  node.tagName === 'IMG') {
                 shouldRedetect = true;
                 break;
               }
@@ -554,11 +641,8 @@
     for (const videoEl of videoElements) {
       if (processedElements.has(videoEl)) continue;
 
-      // 找到视频的容器元素
-      const container = videoEl.closest(
-        '.media-container, .note-content, .video-container, [class*="player"], [class*="video"]'
-      ) || videoEl.parentElement;
-
+      // 找到视频的容器元素（适配小红书新版随机类名）
+      let container = findVideoContainer(videoEl);
       if (!container) continue;
 
       // 标记为已处理
@@ -605,6 +689,41 @@
       container.style.position = 'relative';
       container.appendChild(downloadBtn);
     }
+  }
+
+  /**
+   * 查找视频元素的合适容器（适配新版随机类名）
+   * @param {HTMLVideoElement} videoEl
+   * @returns {HTMLElement|null}
+   */
+  function findVideoContainer(videoEl) {
+    // 策略 1: 向上查找固定比例的容器（小红书视频通常是 3:4 或 1:1）
+    let el = videoEl.parentElement;
+    for (let i = 0; i < 6 && el; i++) {
+      const rect = el.getBoundingClientRect();
+      const ratio = rect.width / (rect.height || 1);
+      // 小红书视频常见比例: 0.75 (3:4), 1.0 (1:1), 0.5625 (9:16)
+      if (rect.width > 200 && (ratio >= 0.5 && ratio <= 1.2)) {
+        return el;
+      }
+      el = el.parentElement;
+    }
+
+    // 策略 2: 使用视频的直接父元素（如果足够大）
+    const parent = videoEl.parentElement;
+    if (parent) {
+      const pRect = parent.getBoundingClientRect();
+      if (pRect.width > 100 && pRect.height > 100) {
+        return parent;
+      }
+    }
+
+    // 策略 3: 回退到 video 元素的 offsetParent
+    if (videoEl.offsetParent && videoEl.offsetParent !== document.body) {
+      return videoEl.offsetParent;
+    }
+
+    return videoEl.parentElement;
   }
 
   /**

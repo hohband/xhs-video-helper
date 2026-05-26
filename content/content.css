@@ -51,11 +51,10 @@
 }
 
 /* 视频容器 hover 时显示下载按钮 */
-.media-container:hover .xhs-download-btn,
-.note-content:hover .xhs-download-btn,
-.video-container:hover .xhs-download-btn,
-[class*="player"]:hover .xhs-download-btn,
-[class*="video"]:hover > .xhs-download-btn {
+/* 适配小红书新版随机类名：向上查找包含 video 的容器 */
+*:has(> .xhs-download-btn):hover .xhs-download-btn,
+*:has(video):hover .xhs-download-btn,
+.xhs-download-btn:hover {
   opacity: 1;
   transform: translateY(0);
 }
