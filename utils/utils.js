@@ -12,6 +12,9 @@ const XhsUtils = (() => {
   /** 非视频静态资源扩展名（用于排除误判） */
   const NON_VIDEO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf'];
 
+  /** 小红书视频 URL 常见域名关键词（向后兼容） */
+  const VIDEO_URL_KEYWORDS = ['sns-video', 'xhscdn'];
+
   /** 无水印视频 URL 标识 */
   const NO_WATERMARK_INDICATORS = ['no watermark', 'nwm', 'origin', 'source'];
 
