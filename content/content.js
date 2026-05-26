@@ -394,6 +394,20 @@
     return videoEl.poster || '';
   }
 
+  /** 常见噪声文本黑名单 */
+  const NOISE_TEXTS = ['沪icp备', '京icp备', '版权所有', 'all rights reserved', '隐私政策', '用户协议', '营业执照', '举报', '联系我们'];
+
+  /**
+   * 判断文本是否为噪声（页脚备案信息等）
+   * @param {string} text
+   * @returns {boolean}
+   */
+  function isNoiseText(text) {
+    if (!text) return true;
+    const lower = text.toLowerCase();
+    return NOISE_TEXTS.some(noise => lower.includes(noise));
+  }
+
   /**
    * 从页面 DOM 提取当前笔记的视频相关信息
    * 适配小红书新版页面（CSS-in-JS 随机类名）
@@ -465,13 +479,17 @@
     if (!info.title) {
       const h1 = document.querySelector('h1');
       if (h1) {
-        info.title = h1.textContent?.trim() || '';
-      } else {
+        const text = h1.textContent?.trim() || '';
+        if (text && !isNoiseText(text)) info.title = text;
+      }
+
+      if (!info.title) {
         // 找页面上文字内容最多的 span/div（小红书新版标题通常在一个独立的文本块中）
         const textBlocks = Array.from(document.querySelectorAll('span, div'))
           .filter(el => {
             const text = el.textContent?.trim() || '';
             return text.length >= 5 && text.length <= 200 &&
+              !isNoiseText(text) &&
               el.children.length <= 3 && // 不要嵌套太深的容器
               !el.querySelector('img, video, button, a'); // 不包含多媒体或交互元素
           })
@@ -492,7 +510,7 @@
           const siblings = parent.querySelectorAll('span, div');
           for (const sib of siblings) {
             const text = sib.textContent?.trim() || '';
-            if (text.length >= 1 && text.length <= 30 && text !== info.title) {
+            if (text.length >= 1 && text.length <= 30 && text !== info.title && !isNoiseText(text)) {
               info.author = text;
               break;
             }
@@ -500,11 +518,11 @@
           if (info.author) break;
         }
       }
-      // 策略 4b: 找页面上较短的文字（可能是昵称）
+      // 策略 4b: 找页面上较短的文字（可能是昵称），排除噪声
       if (!info.author) {
         const shortTexts = Array.from(document.querySelectorAll('span, div, a'))
           .map(el => el.textContent?.trim() || '')
-          .filter(text => text.length >= 1 && text.length <= 20 && text !== info.title)
+          .filter(text => text.length >= 1 && text.length <= 20 && text !== info.title && !isNoiseText(text))
           .filter((v, i, a) => a.indexOf(v) === i); // 去重
         if (shortTexts.length > 0) {
           info.author = shortTexts[0];

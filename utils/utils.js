@@ -6,30 +6,52 @@
 const XhsUtils = (() => {
   'use strict';
 
-  /** 小红书视频 URL 常见域名关键词 */
-  const VIDEO_URL_KEYWORDS = ['sns-video', 'xhscdn', '.mp4'];
+  /** 视频 URL 常见文件扩展名 */
+  const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m3u8', '.ts'];
+
+  /** 非视频静态资源扩展名（用于排除误判） */
+  const NON_VIDEO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf'];
 
   /** 无水印视频 URL 标识 */
   const NO_WATERMARK_INDICATORS = ['no watermark', 'nwm', 'origin', 'source'];
 
-  /** 视频 URL 常见文件扩展名 */
-  const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m3u8', '.ts'];
-
   /**
    * 判断 URL 是否为视频资源链接
+   * 排除图片、CSS、JS 等静态资源
    * @param {string} url - 待检测的 URL
    * @returns {boolean} 是否为视频 URL
    */
   function isVideoUrl(url) {
     if (!url || typeof url !== 'string') return false;
     const lowerUrl = url.toLowerCase();
-    // 检查已知 CDN 域名
-    if (lowerUrl.includes('sns-video') || lowerUrl.includes('xhscdn')) return true;
-    // 检查视频文件扩展名（需在查询参数之前）
+
+    // 先排除明显的非视频静态资源
     const pathPart = lowerUrl.split('?')[0];
+    for (const ext of NON_VIDEO_EXTENSIONS) {
+      if (pathPart.endsWith(ext) || pathPart.includes(ext + '?')) return false;
+    }
+
+    // 检查视频文件扩展名
     for (const ext of VIDEO_EXTENSIONS) {
       if (pathPart.includes(ext)) return true;
     }
+
+    // 检查视频专属域名路径
+    if (lowerUrl.includes('sns-video')) return true;
+
+    // xhscdn 域名需要更严格的判断：必须有视频相关路径特征
+    if (lowerUrl.includes('xhscdn')) {
+      // 排除图片 CDN 路径（通常包含 image 或特定格式标识）
+      if (/\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(pathPart)) return false;
+      // 视频文件通常有较复杂的路径结构或特定标识
+      if (/[\/\-](video|stream|media|play)/i.test(pathPart)) return true;
+      // 长哈希路径且不含图片后缀的，可能是视频
+      if (/[a-f0-9]{16,}/i.test(pathPart) && !/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(pathPart)) {
+        // 进一步检查响应类型或路径深度
+        return true;
+      }
+    }
+
     return false;
   }
 
@@ -58,7 +80,7 @@ const XhsUtils = (() => {
   }
 
   /**
-   * 生成安全的文件名
+   * 生成安全的文件名（始终以 .mp4 结尾）
    * @param {string} author - 作者名
    * @param {string} title - 视频标题
    * @returns {string} 安全的文件名
@@ -66,7 +88,10 @@ const XhsUtils = (() => {
   function sanitizeFileName(author, title) {
     const safeAuthor = (author || '未知作者').replace(/[\\/:*?"<>|]/g, '_').substring(0, 20);
     const safeTitle = (title || '视频').replace(/[\\/:*?"<>|]/g, '_').substring(0, 40);
-    return `小红书_${safeAuthor}_${safeTitle}.mp4`;
+    let name = `小红书_${safeAuthor}_${safeTitle}`;
+    // 去掉已有的扩展名，确保最终以 .mp4 结尾
+    name = name.replace(/\.(mp4|webm|m3u8|css|js|jpg|png|gif|webp)$/i, '');
+    return name + '.mp4';
   }
 
   /**
