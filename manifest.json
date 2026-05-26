@@ -12,8 +12,7 @@
   "host_permissions": [
     "*://www.xiaohongshu.com/*",
     "*://*.xhscdn.com/*",
-    "*://*.sns-video.com/*",
-    "*://sns-video.*.com/*"
+    "*://*.sns-video.com/*"
   ],
   "background": {
     "service_worker": "background/background.js"

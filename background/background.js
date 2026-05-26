@@ -49,7 +49,7 @@ function setupWebRequestListener() {
         cleanupCache();
       }
     },
-    { urls: ['*://*.xhscdn.com/*', '*://*.sns-video.com/*', '*://sns-video.*.com/*'] }
+    { urls: ['*://*.xhscdn.com/*', '*://*.sns-video.com/*'] }
   );
 
   // 监听请求完成，记录 video 类型请求
