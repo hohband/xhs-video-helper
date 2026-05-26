@@ -20,18 +20,19 @@ const XhsUtils = (() => {
 
   /**
    * 判断 URL 是否为视频资源链接
-   * 排除图片、CSS、JS 等静态资源
+   * 排除图片、CSS、JS 等静态资源，但对视频 CDN 保持宽松匹配
    * @param {string} url - 待检测的 URL
    * @returns {boolean} 是否为视频 URL
    */
   function isVideoUrl(url) {
     if (!url || typeof url !== 'string') return false;
     const lowerUrl = url.toLowerCase();
-
-    // 先排除明显的非视频静态资源
     const pathPart = lowerUrl.split('?')[0];
-    for (const ext of NON_VIDEO_EXTENSIONS) {
-      if (pathPart.endsWith(ext) || pathPart.includes(ext + '?')) return false;
+
+    // 先排除明确的非视频静态资源后缀
+    const nonVideoExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf', '.html', '.json'];
+    for (const ext of nonVideoExts) {
+      if (pathPart.endsWith(ext)) return false;
     }
 
     // 检查视频文件扩展名
@@ -39,20 +40,10 @@ const XhsUtils = (() => {
       if (pathPart.includes(ext)) return true;
     }
 
-    // 检查视频专属域名路径
+    // 视频专属域名：宽松匹配
     if (lowerUrl.includes('sns-video')) return true;
-
-    // xhscdn 域名需要更严格的判断：必须有视频相关路径特征
-    if (lowerUrl.includes('xhscdn')) {
-      // 排除图片 CDN 路径（通常包含 image 或特定格式标识）
-      if (/\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(pathPart)) return false;
-      // 视频文件通常有较复杂的路径结构或特定标识
-      if (/[\/\-](video|stream|media|play)/i.test(pathPart)) return true;
-      // 长哈希路径且不含图片后缀的，可能是视频
-      if (/[a-f0-9]{16,}/i.test(pathPart) && !/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(pathPart)) {
-        // 进一步检查响应类型或路径深度
-        return true;
-      }
+    if (lowerUrl.includes('xhscdn') && !/\.(jpg|jpeg|png|gif|webp|svg|css|js|html|json)(\?|$)/i.test(pathPart)) {
+      return true;
     }
 
     return false;

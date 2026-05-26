@@ -365,14 +365,32 @@
 
     if (!videoUrl) return null;
 
+    let isBlob = false;
+
     // 清理 blob URL - 如果是 blob URL，尝试从捕获中找原始 URL
     if (videoUrl.startsWith('blob:')) {
+      isBlob = true;
       const realUrl = findRealUrlForBlob(videoEl);
-      if (!realUrl) return null;
-      videoUrl = realUrl;
+      if (realUrl) {
+        videoUrl = realUrl;
+      }
+      // 如果找不到真实 URL，仍然继续，后续会用网络捕获兜底
     }
 
-    if (!XhsUtils.isVideoUrl(videoUrl)) return null;
+    // 对非 blob URL 进行视频格式校验；blob URL 放宽校验
+    if (!isBlob && !XhsUtils.isVideoUrl(videoUrl)) return null;
+
+    // blob URL 且没找到真实 URL 时，尝试用网络捕获的最新 URL兜底
+    if (isBlob && videoUrl.startsWith('blob:') && capturedVideoUrls.size > 0) {
+      const entries = Array.from(capturedVideoUrls.values());
+      const latest = entries[entries.length - 1];
+      if (latest && latest.url) {
+        videoUrl = latest.url;
+      }
+    }
+
+    // 如果最终还是 blob URL 或无效 URL，放弃
+    if (!videoUrl || videoUrl.startsWith('blob:')) return null;
 
     const cleanUrl = XhsUtils.tryRemoveWatermark(videoUrl);
     const pageInfo = extractPageVideoInfo();
@@ -789,12 +807,13 @@
    * @returns {HTMLElement|null}
    */
   function findVideoContainer(el) {
-    // 策略 1: 向上查找固定比例的容器
+    // 策略 1: 向上查找固定比例的容器（覆盖 9:16 ~ 16:9）
     let parent = el.parentElement;
     for (let i = 0; i < 6 && parent; i++) {
       const rect = parent.getBoundingClientRect();
       const ratio = rect.width / (rect.height || 1);
-      if (rect.width > 200 && (ratio >= 0.5 && ratio <= 1.2)) {
+      // 小红书视频常见比例: 0.56 (9:16), 0.75 (3:4), 1.0 (1:1), 1.78 (16:9)
+      if (rect.width > 150 && (ratio >= 0.4 && ratio <= 2.0)) {
         return parent;
       }
       parent = parent.parentElement;
