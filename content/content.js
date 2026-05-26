@@ -260,18 +260,52 @@
   }
 
   /**
+   * 递归遍历 Shadow DOM 查找元素
+   * @param {string} selector - CSS 选择器
+   * @returns {Array<HTMLElement>}
+   */
+  function querySelectorAllDeep(selector) {
+    const results = [];
+    // 遍历常规 DOM
+    document.querySelectorAll(selector).forEach(el => results.push(el));
+    // 遍历所有 Shadow Root
+    const allElements = document.querySelectorAll('*');
+    for (const el of allElements) {
+      if (el.shadowRoot) {
+        el.shadowRoot.querySelectorAll(selector).forEach(child => results.push(child));
+      }
+    }
+    return results;
+  }
+
+  /**
    * 检测页面中的视频元素
+   * 支持常规 DOM、Shadow DOM、Canvas 播放器
    */
   function detectVideos() {
     const videos = [];
 
-    // 方案 B：从 DOM 中查找 <video> 标签
-    const videoElements = document.querySelectorAll('video');
+    // 方案 B-1：从 DOM 中查找 <video> 标签（含 Shadow DOM）
+    const videoElements = querySelectorAllDeep('video');
 
     for (const videoEl of videoElements) {
       const info = extractVideoInfoFromElement(videoEl);
       if (info) {
         videos.push(info);
+      }
+    }
+
+    // 方案 B-2：检测 Canvas 播放器（小红书新版可能使用 Canvas 渲染）
+    const canvasElements = querySelectorAllDeep('canvas');
+    for (const canvas of canvasElements) {
+      const rect = canvas.getBoundingClientRect();
+      // 只有足够大的 Canvas 才可能是视频播放器
+      if (rect.width > 200 && rect.height > 200) {
+        // 尝试从网络捕获中找匹配尺寸的视频
+        const canvasVideo = findVideoForCanvas(canvas);
+        if (canvasVideo) {
+          videos.push(canvasVideo);
+        }
       }
     }
 
@@ -653,97 +687,135 @@
   /**
    * 在视频元素旁注入下载按钮
    */
-  function injectDownloadButtons() {
-    const videoElements = document.querySelectorAll('video');
+  /**
+   * 为 Canvas 视频播放器查找对应的网络视频
+   * @param {HTMLCanvasElement} canvas
+   * @returns {object|null}
+   */
+  function findVideoForCanvas(canvas) {
+    if (capturedVideoUrls.size === 0) return null;
+    const pageInfo = extractPageVideoInfo();
+    const entries = Array.from(capturedVideoUrls.values());
+    const latest = entries[entries.length - 1];
+    if (!latest || !latest.url) return null;
+    return {
+      id: XhsUtils.generateId(),
+      url: latest.url,
+      originalUrl: latest.originalUrl || latest.url,
+      noWatermark: latest.noWatermark || false,
+      title: pageInfo.title || '',
+      author: pageInfo.author || '',
+      cover: pageInfo.cover || '',
+      noteId: pageInfo.noteId || '',
+      source: 'network',
+      timestamp: Date.now()
+    };
+  }
 
+  /**
+   * 在视频/Canvas 元素旁注入下载按钮
+   */
+  function injectDownloadButtons() {
+    // 为 <video> 标签注入按钮（含 Shadow DOM）
+    const videoElements = querySelectorAllDeep('video');
     for (const videoEl of videoElements) {
       if (processedElements.has(videoEl)) continue;
-
-      // 找到视频的容器元素（适配小红书新版随机类名）
       let container = findVideoContainer(videoEl);
       if (!container) continue;
-
-      // 标记为已处理
       processedElements.add(videoEl);
+      injectBtnToContainer(container, () => extractVideoInfoFromElement(videoEl));
+    }
 
-      // 创建下载按钮
-      const downloadBtn = document.createElement('div');
-      downloadBtn.className = 'xhs-download-btn';
-      downloadBtn.innerHTML = `
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span>下载视频</span>
-      `;
-
-      // 绑定点击事件
-      downloadBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-
-        const videoInfo = extractVideoInfoFromElement(videoEl);
-        if (videoInfo) {
-          downloadVideo(videoInfo);
-        } else {
-          // 如果无法从元素提取，尝试使用已捕获的 URL
-          if (capturedVideoUrls.size > 0) {
-            const firstEntry = capturedVideoUrls.values().next().value;
-            if (firstEntry) {
-              const fallbackUrl = typeof firstEntry === 'string' ? firstEntry : (firstEntry.url || '');
-              if (fallbackUrl) {
-                downloadVideo({
-                  id: XhsUtils.generateId(),
-                  url: fallbackUrl,
-                  title: '',
-                  author: '',
-                  source: 'network'
-                });
-              }
-            }
-          }
-        }
-      });
-
-      container.style.position = 'relative';
-      container.appendChild(downloadBtn);
+    // 为 Canvas 播放器注入按钮
+    const canvasElements = querySelectorAllDeep('canvas');
+    for (const canvas of canvasElements) {
+      if (processedElements.has(canvas)) continue;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 200 && rect.height > 200) {
+        let container = findVideoContainer(canvas);
+        if (!container) container = canvas.parentElement;
+        if (!container) continue;
+        processedElements.add(canvas);
+        injectBtnToContainer(container, () => findVideoForCanvas(canvas));
+      }
     }
   }
 
   /**
-   * 查找视频元素的合适容器（适配新版随机类名）
-   * @param {HTMLVideoElement} videoEl
-   * @returns {HTMLElement|null}
+   * 将下载按钮注入到指定容器
+   * @param {HTMLElement} container
+   * @param {Function} getVideoInfo
    */
-  function findVideoContainer(videoEl) {
-    // 策略 1: 向上查找固定比例的容器（小红书视频通常是 3:4 或 1:1）
-    let el = videoEl.parentElement;
-    for (let i = 0; i < 6 && el; i++) {
-      const rect = el.getBoundingClientRect();
-      const ratio = rect.width / (rect.height || 1);
-      // 小红书视频常见比例: 0.75 (3:4), 1.0 (1:1), 0.5625 (9:16)
-      if (rect.width > 200 && (ratio >= 0.5 && ratio <= 1.2)) {
-        return el;
+  function injectBtnToContainer(container, getVideoInfo) {
+    if (container.querySelector('.xhs-download-btn')) return;
+
+    const downloadBtn = document.createElement('div');
+    downloadBtn.className = 'xhs-download-btn';
+    downloadBtn.innerHTML = `
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>下载视频</span>
+    `;
+
+    downloadBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const videoInfo = getVideoInfo();
+      if (videoInfo) {
+        downloadVideo(videoInfo);
+      } else if (capturedVideoUrls.size > 0) {
+        const entries = Array.from(capturedVideoUrls.values());
+        const latest = entries[entries.length - 1];
+        if (latest && latest.url) {
+          downloadVideo({
+            id: XhsUtils.generateId(),
+            url: latest.url,
+            title: '',
+            author: '',
+            source: 'network'
+          });
+        }
       }
-      el = el.parentElement;
-    }
+    });
 
-    // 策略 2: 使用视频的直接父元素（如果足够大）
-    const parent = videoEl.parentElement;
-    if (parent) {
-      const pRect = parent.getBoundingClientRect();
-      if (pRect.width > 100 && pRect.height > 100) {
-        return parent;
-      }
-    }
-
-    // 策略 3: 回退到 video 元素的 offsetParent
-    if (videoEl.offsetParent && videoEl.offsetParent !== document.body) {
-      return videoEl.offsetParent;
-    }
-
-    return videoEl.parentElement;
+    container.style.position = 'relative';
+    container.appendChild(downloadBtn);
   }
 
+  /**
+   * 查找视频/Canvas 元素的合适容器
+   * @param {HTMLElement} el
+   * @returns {HTMLElement|null}
+   */
+  function findVideoContainer(el) {
+    // 策略 1: 向上查找固定比例的容器
+    let parent = el.parentElement;
+    for (let i = 0; i < 6 && parent; i++) {
+      const rect = parent.getBoundingClientRect();
+      const ratio = rect.width / (rect.height || 1);
+      if (rect.width > 200 && (ratio >= 0.5 && ratio <= 1.2)) {
+        return parent;
+      }
+      parent = parent.parentElement;
+    }
+
+    // 策略 2: 直接父元素（如果足够大）
+    const directParent = el.parentElement;
+    if (directParent) {
+      const pRect = directParent.getBoundingClientRect();
+      if (pRect.width > 100 && pRect.height > 100) {
+        return directParent;
+      }
+    }
+
+    // 策略 3: offsetParent
+    if (el.offsetParent && el.offsetParent !== document.body) {
+      return el.offsetParent;
+    }
+
+    return el.parentElement;
+  }
   /**
    * 下载视频
    * @param {object} videoInfo - 视频信息

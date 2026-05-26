@@ -10,7 +10,8 @@
     "activeTab"
   ],
   "host_permissions": [
-    "*://www.xiaohongshu.com/*",
+    "*://xiaohongshu.com/*",
+    "*://*.xiaohongshu.com/*",
     "*://*.xhscdn.com/*",
     "*://*.sns-video.com/*"
   ],
@@ -19,7 +20,10 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://www.xiaohongshu.com/*"],
+      "matches": [
+        "*://xiaohongshu.com/*",
+        "*://*.xiaohongshu.com/*"
+      ],
       "js": ["utils/utils.js", "content/content.js"],
       "css": ["content/content.css"],
       "run_at": "document_idle"
@@ -41,7 +45,10 @@
   "web_accessible_resources": [
     {
       "resources": ["icons/*"],
-      "matches": ["*://www.xiaohongshu.com/*"]
+      "matches": [
+        "*://xiaohongshu.com/*",
+        "*://*.xiaohongshu.com/*"
+      ]
     }
   ]
 }
