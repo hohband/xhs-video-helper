@@ -1,30 +1,34 @@
 /**
  * Popup 页面样式
- * 深色主题，小红书红（#FF2442）为主色调
+ * 浅色小红书品牌风：白底 + 小红书红（#FF2442）
  */
 
 /* CSS 变量 */
 :root {
-  --bg-primary: #1a1a2e;
-  --bg-secondary: #16213e;
-  --bg-card: #1f2940;
-  --bg-card-hover: #253350;
-  --text-primary: #e8e8f0;
-  --text-secondary: #9898b0;
-  --text-muted: #6b6b85;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f7f8fa;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fafbfc;
+  --text-primary: #1f1f24;
+  --text-secondary: #7a7a85;
+  --text-muted: #b0b0b8;
   --accent: #FF2442;
-  --accent-hover: #ff4d66;
-  --accent-dim: rgba(255, 36, 66, 0.15);
-  --border: #2a2a45;
-  --border-light: #353555;
-  --success: #4caf50;
+  --accent-hover: #ff3d5a;
+  --accent-dim: rgba(255, 36, 66, 0.10);
+  --border: #ececf0;
+  --border-light: #f0f0f3;
+  --success: #2bb673;
   --warning: #ff9800;
   --error: #f44336;
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  --tag-bg: #f2f3f5;
+  --tag-text: #9a9aa5;
+  --skeleton-base: #eef0f3;
+  --skeleton-shine: #f7f8fa;
+  --radius-sm: 8px;
+  --radius-md: 12px;
   --radius-lg: 16px;
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.4);
+  --shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.08);
   --transition: 0.2s ease;
 }
 
@@ -47,7 +51,7 @@ body {
 }
 
 body::-webkit-scrollbar {
-  width: 4px;
+  width: 6px;
 }
 
 body::-webkit-scrollbar-track {
@@ -55,8 +59,12 @@ body::-webkit-scrollbar-track {
 }
 
 body::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 2px;
+  background: #e0e0e6;
+  border-radius: 3px;
+}
+
+body::-webkit-scrollbar-thumb:hover {
+  background: #cfcfd6;
 }
 
 /* 容器 */
@@ -72,7 +80,7 @@ body::-webkit-scrollbar-thumb {
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  background: var(--bg-secondary);
+  background: var(--bg-primary);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -111,7 +119,7 @@ body::-webkit-scrollbar-thumb {
 }
 
 .refresh-btn:hover {
-  background: var(--bg-card);
+  background: var(--accent-dim);
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -132,7 +140,7 @@ body::-webkit-scrollbar-thumb {
   justify-content: space-between;
   padding: 10px 16px;
   background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-light);
 }
 
 .status-text {
@@ -141,9 +149,16 @@ body::-webkit-scrollbar-thumb {
 }
 
 .status-count {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--accent);
   font-weight: 600;
+}
+
+.status-count:not(:empty) {
+  padding: 2px 9px;
+  background: var(--accent-dim);
+  border-radius: 999px;
+  line-height: 1.5;
 }
 
 /* 视频列表 */
@@ -168,15 +183,16 @@ body::-webkit-scrollbar-thumb {
 
 .video-card:hover {
   background: var(--bg-card-hover);
-  border-color: var(--border-light);
-  box-shadow: var(--shadow);
+  border-color: #e0e0e6;
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-1px);
 }
 
 .video-card .cover-wrapper {
   position: relative;
   flex-shrink: 0;
-  width: 96px;
-  height: 72px;
+  width: 64px;
+  height: 85px;
   border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--bg-secondary);
@@ -186,6 +202,7 @@ body::-webkit-scrollbar-thumb {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .video-card .cover-placeholder {
@@ -234,19 +251,25 @@ body::-webkit-scrollbar-thumb {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-top: 4px;
   font-size: 11px;
   color: var(--text-muted);
 }
 
 .video-card .video-author {
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
 }
 
 .video-card .video-source {
-  padding: 1px 4px;
-  background: var(--accent-dim);
-  color: var(--accent);
-  border-radius: 3px;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  border-radius: 4px;
   font-size: 10px;
 }
 
@@ -254,7 +277,7 @@ body::-webkit-scrollbar-thumb {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .download-btn {
@@ -289,7 +312,7 @@ body::-webkit-scrollbar-thumb {
 }
 
 .download-btn.downloading {
-  background: var(--bg-secondary);
+  background: #fff;
   border: 1px solid var(--accent);
   color: var(--accent);
   position: relative;
@@ -327,9 +350,60 @@ body::-webkit-scrollbar-thumb {
 }
 
 .copy-btn:hover {
-  background: var(--bg-card);
+  background: var(--bg-secondary);
   color: var(--text-primary);
-  border-color: var(--text-secondary);
+  border-color: #d8d8de;
+}
+
+/* 骨架屏（加载态） */
+.skeleton-card {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.skeleton-cover {
+  flex-shrink: 0;
+  width: 64px;
+  height: 85px;
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 4px;
+}
+
+.skeleton-line.w-90 { width: 90%; }
+.skeleton-line.w-60 { width: 60%; }
+.skeleton-line.w-40 { width: 40%; margin-top: auto; }
+
+.skeleton-cover,
+.skeleton-line {
+  background: linear-gradient(
+    100deg,
+    var(--skeleton-base) 30%,
+    var(--skeleton-shine) 50%,
+    var(--skeleton-base) 70%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }
 
 /* 空状态 */
@@ -338,13 +412,13 @@ body::-webkit-scrollbar-thumb {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 48px 24px;
   text-align: center;
 }
 
 .empty-icon {
   margin-bottom: 16px;
-  opacity: 0.5;
+  opacity: 0.8;
 }
 
 .empty-title {
@@ -362,7 +436,7 @@ body::-webkit-scrollbar-thumb {
 }
 
 .retry-btn {
-  padding: 8px 20px;
+  padding: 8px 22px;
   background: var(--accent);
   color: white;
   border: none;
@@ -376,6 +450,7 @@ body::-webkit-scrollbar-thumb {
 
 .retry-btn:hover {
   background: var(--accent-hover);
+  transform: translateY(-1px);
 }
 
 /* 批量操作栏 */
@@ -384,7 +459,7 @@ body::-webkit-scrollbar-thumb {
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: var(--bg-secondary);
+  background: var(--bg-primary);
   border-top: 1px solid var(--border);
   position: sticky;
   bottom: 0;
@@ -394,11 +469,11 @@ body::-webkit-scrollbar-thumb {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 16px;
+  padding: 8px 18px;
   border: none;
   border-radius: var(--radius-sm);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: all var(--transition);
   font-family: inherit;
@@ -407,15 +482,19 @@ body::-webkit-scrollbar-thumb {
 .batch-download-all {
   background: var(--accent);
   color: white;
+  box-shadow: 0 2px 8px rgba(255, 36, 66, 0.25);
 }
 
 .batch-download-all:hover {
   background: var(--accent-hover);
+  transform: translateY(-1px);
 }
 
 .batch-download-all:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .batch-info {
@@ -427,7 +506,7 @@ body::-webkit-scrollbar-thumb {
 .popup-footer {
   padding: 10px 16px;
   text-align: center;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-light);
 }
 
 .footer-text {

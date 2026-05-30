@@ -63,6 +63,7 @@
    */
   async function loadVideos() {
     updateStatus('正在检测视频...');
+    renderSkeleton();
     isLoadingSnapshot = true;
 
     try {
@@ -143,6 +144,31 @@
   }
 
   /**
+   * 渲染骨架屏占位（加载态）
+   * @param {number} count - 占位卡片数量
+   */
+  function renderSkeleton(count = 3) {
+    elements.emptyState.style.display = 'none';
+    elements.batchBar.style.display = 'none';
+    elements.videoList.style.display = 'flex';
+    elements.videoList.innerHTML = '';
+
+    for (let i = 0; i < count; i++) {
+      const card = document.createElement('div');
+      card.className = 'skeleton-card';
+      card.innerHTML = `
+        <div class="skeleton-cover"></div>
+        <div class="skeleton-info">
+          <div class="skeleton-line w-90"></div>
+          <div class="skeleton-line w-60"></div>
+          <div class="skeleton-line w-40"></div>
+        </div>
+      `;
+      elements.videoList.appendChild(card);
+    }
+  }
+
+  /**
    * 渲染视频列表
    */
   function renderVideoList() {
@@ -203,7 +229,7 @@
         coverWrapper.innerHTML = '';
         const placeholder = document.createElement('div');
         placeholder.className = 'cover-placeholder';
-        placeholder.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" stroke="#555" stroke-width="1.5"/><path d="M10 9l5 3-5 3V9z" stroke="#555" stroke-width="1.5"/></svg>';
+        placeholder.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" stroke="#c5c5cd" stroke-width="1.5"/><path d="M10 9l5 3-5 3V9z" stroke="#c5c5cd" stroke-width="1.5"/></svg>';
         coverWrapper.appendChild(placeholder);
         if (video.noWatermark) {
           const badge = document.createElement('span');
@@ -216,7 +242,7 @@
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'cover-placeholder';
-      placeholder.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" stroke="#555" stroke-width="1.5"/><path d="M10 9l5 3-5 3V9z" stroke="#555" stroke-width="1.5"/></svg>';
+      placeholder.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" stroke="#c5c5cd" stroke-width="1.5"/><path d="M10 9l5 3-5 3V9z" stroke="#c5c5cd" stroke-width="1.5"/></svg>';
       coverWrapper.appendChild(placeholder);
     }
 
