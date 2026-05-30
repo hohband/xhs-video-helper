@@ -7,7 +7,7 @@ const XhsUtils = (() => {
   'use strict';
 
   /** 视频 URL 常见文件扩展名 */
-  const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m3u8', '.ts'];
+  const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m3u8'];
 
   /** 非视频静态资源扩展名（用于排除误判） */
   const NON_VIDEO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf'];
@@ -28,6 +28,12 @@ const XhsUtils = (() => {
     if (!url || typeof url !== 'string') return false;
     const lowerUrl = url.toLowerCase();
     const pathPart = lowerUrl.split('?')[0];
+    let urlObj = null;
+    try {
+      urlObj = new URL(url);
+    } catch (e) {
+      // 相对 URL 继续使用字符串规则判断。
+    }
 
     // 先排除明确的非视频静态资源后缀
     const nonVideoExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf', '.html', '.json'];
@@ -40,13 +46,29 @@ const XhsUtils = (() => {
       if (pathPart.includes(ext)) return true;
     }
 
-    // 视频专属域名：宽松匹配
+    // 小红书视频 CDN。不要把所有 xhscdn 资源都算作视频，图片也大量走这个域名。
     if (lowerUrl.includes('sns-video')) return true;
-    if (lowerUrl.includes('xhscdn') && !/\.(jpg|jpeg|png|gif|webp|svg|css|js|html|json)(\?|$)/i.test(pathPart)) {
-      return true;
-    }
+    if (isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj)) return true;
 
     return false;
+  }
+
+  /**
+   * 判断无扩展名 xhscdn 链接是否像真实视频资源
+   * @param {string} lowerUrl
+   * @param {string} pathPart
+   * @param {URL|null} urlObj
+   * @returns {boolean}
+   */
+  function isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj) {
+    if (!lowerUrl.includes('xhscdn')) return false;
+
+    const host = urlObj?.hostname?.toLowerCase?.() || '';
+    const videoHost = host.includes('video') && !host.includes('webpic') && !host.includes('static');
+    const videoPath = /\/(stream|video|media|vod|mv|hls|play)\b/.test(pathPart);
+    const staticPath = /\/(fe-platform|formula-static|public\/resource|web-static)\b/.test(pathPart);
+
+    return !staticPath && (videoHost || videoPath);
   }
 
   /**
@@ -57,7 +79,9 @@ const XhsUtils = (() => {
   function tryRemoveWatermark(url) {
     if (!url) return url;
     try {
-      const urlObj = new URL(url);
+      const normalizedUrl = url.startsWith('//') ? `https:${url}` : url;
+      const baseUrl = typeof location !== 'undefined' ? location.href : undefined;
+      const urlObj = new URL(normalizedUrl, baseUrl);
       // 移除常见水印相关参数
       urlObj.searchParams.delete('watermark');
       urlObj.searchParams.delete('wm');
@@ -221,7 +245,8 @@ const XhsUtils = (() => {
     isNotePage,
     isFeedPage,
     VIDEO_URL_KEYWORDS,
-    NO_WATERMARK_INDICATORS
+    NO_WATERMARK_INDICATORS,
+    isLikelyXhsVideoCdnUrl
   };
 })();
 

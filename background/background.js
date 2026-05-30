@@ -91,11 +91,47 @@ function isVideoRequest(url, details) {
 function isVideoUrlByPath(url) {
   if (!url) return false;
   const lower = url.toLowerCase();
-  // 检查已知 CDN 域名
-  if (lower.includes('sns-video') || lower.includes('xhscdn')) return true;
-  // 检查视频文件扩展名（需在查询参数之前）
   const pathPart = lower.split('?')[0];
-  return pathPart.includes('.mp4') || pathPart.includes('.webm') || pathPart.includes('.m3u8');
+  let urlObj = null;
+  try {
+    urlObj = new URL(url);
+  } catch (e) {
+    // Keep string-based checks below as fallback.
+  }
+
+  // 先排除明确的非视频静态资源，避免 xhscdn 图片/脚本被误判。
+  if (/\.(jpg|jpeg|png|gif|webp|svg|ico|css|js|woff|woff2|ttf|html|json)$/.test(pathPart)) {
+    return false;
+  }
+
+  // 检查视频文件扩展名（需在查询参数之前）
+  if (pathPart.includes('.mp4') || pathPart.includes('.webm') || pathPart.includes('.m3u8')) {
+    return true;
+  }
+
+  // 检查已知视频 CDN 域名。不要把所有 xhscdn 资源都算作视频。
+  if (lower.includes('sns-video')) return true;
+  if (isLikelyXhsVideoCdnUrl(lower, pathPart, urlObj)) return true;
+
+  return false;
+}
+
+/**
+ * 判断无扩展名 xhscdn 链接是否像真实视频资源
+ * @param {string} lowerUrl
+ * @param {string} pathPart
+ * @param {URL|null} urlObj
+ * @returns {boolean}
+ */
+function isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj) {
+  if (!lowerUrl.includes('xhscdn')) return false;
+
+  const host = urlObj?.hostname?.toLowerCase?.() || '';
+  const videoHost = host.includes('video') && !host.includes('webpic') && !host.includes('static');
+  const videoPath = /\/(stream|video|media|vod|mv|hls|play)\b/.test(pathPart);
+  const staticPath = /\/(fe-platform|formula-static|public\/resource|web-static)\b/.test(pathPart);
+
+  return !staticPath && (videoHost || videoPath);
 }
 
 /**
@@ -125,10 +161,10 @@ function setupMessageListener() {
 
       case 'GET_CAPTURED_URLS':
         // 返回当前标签页捕获的视频 URL
-        const tabId = sender.tab?.id;
+        const tabId = message.data?.tabId || sender.tab?.id;
         const tabUrls = [];
         for (const [key, value] of videoUrlCache) {
-          if (!tabId || value.tabId === tabId) {
+          if (tabId && value.tabId === tabId) {
             tabUrls.push(value);
           }
         }

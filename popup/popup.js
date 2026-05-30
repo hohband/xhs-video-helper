@@ -9,6 +9,9 @@
   /** 当前检测到的视频列表 */
   let videoList = [];
 
+  /** Popup 当前展示一次稳定快照，避免页面预加载导致数量跳动 */
+  let hasLoadedSnapshot = false;
+
   /** 下载状态追踪 */
   const downloadStatus = new Map();
 
@@ -43,7 +46,7 @@
 
     // 监听来自 Background / Content Script 的消息
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-      if (message.type === 'VIDEOS_UPDATED') {
+      if (message.type === 'VIDEOS_UPDATED' && !hasLoadedSnapshot) {
         videoList = message.data.videos || [];
         renderVideoList();
       }
@@ -74,12 +77,16 @@
       }
 
       // 同时从 Background 获取网络捕获的 URL
-      const capturedResponse = await chrome.runtime.sendMessage({ type: 'GET_CAPTURED_URLS' });
-      if (capturedResponse && capturedResponse.urls) {
+      const capturedResponse = await chrome.runtime.sendMessage({
+        type: 'GET_CAPTURED_URLS',
+        data: { tabId: tab.id }
+      });
+      if (capturedResponse && capturedResponse.urls && (XhsUtils.isNotePage(tab.url) || videoList.length === 0)) {
         mergeCapturedUrls(capturedResponse.urls);
       }
 
       renderVideoList();
+      hasLoadedSnapshot = true;
     } catch (err) {
       console.error('[XHS下载器] 加载视频失败:', err);
       showEmpty('无法检测视频，请刷新小红书页面');
@@ -98,6 +105,7 @@
     for (const item of capturedUrls) {
       const url = item.url;
       if (!url) continue;
+      if (!XhsUtils.isVideoUrl(url)) continue;
 
       const cleanUrl = XhsUtils.tryRemoveWatermark(url);
       const baseUrl = cleanUrl.split('?')[0];
@@ -429,6 +437,7 @@
    * 处理刷新 / 重新检测
    */
   async function handleRefresh() {
+    hasLoadedSnapshot = false;
     elements.refreshBtn.classList.add('spinning');
     updateStatus('正在重新检测...');
 
