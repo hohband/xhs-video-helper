@@ -18,6 +18,9 @@
   /** 页面状态标记 */
   let currentPageUrl = '';
 
+  /** 当前 SPA 页面开始时间（performance.now），用于排除上一条笔记残留的资源记录 */
+  let currentPageStartedAt = 0;
+
   /** 页面主世界拦截器状态 */
   let pageInterceptorInjected = false;
 
@@ -35,6 +38,7 @@
    */
   function init() {
     currentPageUrl = window.location.href;
+    currentPageStartedAt = performance.now();
     console.log('[XHS下载器] Content Script 已加载');
 
     // 注入网络请求拦截
@@ -196,6 +200,8 @@
       originalUrl: vInfo.originalUrl || vInfo.url,
       noWatermark: Boolean(vInfo.noWatermark || cleanUrl !== vInfo.url),
       source: source || vInfo.source || 'network',
+      pageUrl: window.location.href,
+      pageNoteId: XhsUtils.extractNoteId(window.location.href) || '',
       timestamp: Date.now()
     };
 
@@ -657,13 +663,15 @@
     if (!videoUrl) return null;
 
     let isBlob = false;
+    let matchedBlobInfo = null;
 
     // 清理 blob URL - 如果是 blob URL，尝试从捕获中找原始 URL
     if (videoUrl.startsWith('blob:')) {
       isBlob = true;
-      const realUrl = findRealUrlForBlob(videoEl);
-      if (realUrl) {
-        videoUrl = realUrl;
+      const matched = findCapturedVideoForCurrentPage(videoEl);
+      if (matched?.url) {
+        matchedBlobInfo = matched;
+        videoUrl = matched.url;
       }
       // 如果找不到真实 URL，仍然继续，后续会用网络捕获兜底
     }
@@ -673,18 +681,19 @@
 
     // blob URL 且没找到真实 URL 时，尝试用网络捕获的最新 URL兜底
     if (isBlob && videoUrl.startsWith('blob:') && capturedVideoUrls.size > 0) {
-      const entries = Array.from(capturedVideoUrls.values());
-      const latest = entries[entries.length - 1];
-      if (latest && latest.url) {
-        videoUrl = latest.url;
+      const fallback = findCapturedVideoForCurrentPage(videoEl);
+      if (fallback?.url) {
+        matchedBlobInfo = fallback;
+        videoUrl = fallback.url;
       }
     }
 
     // 如果最终还是 blob URL 或无效 URL，放弃
     if (!videoUrl || videoUrl.startsWith('blob:')) return null;
 
-    const cleanUrl = XhsUtils.tryRemoveWatermark(videoUrl);
     const pageInfo = XhsUtils.isNotePage(window.location.href) ? extractPageVideoInfo() : {};
+    const matchedInfo = isBlob ? (matchedBlobInfo || findCapturedVideoForCurrentPage(videoEl, pageInfo)) : null;
+    const cleanUrl = XhsUtils.tryRemoveWatermark(videoUrl);
     const videoId = XhsUtils.generateId();
 
     // 将 DOM 引用存储在独立的 Map 中，避免序列化和 GC 问题
@@ -695,39 +704,155 @@
       url: cleanUrl,
       originalUrl: videoUrl,
       noWatermark: cleanUrl !== videoUrl,
-      title: pageInfo.title || '',
-      author: pageInfo.author || '',
-      cover: pageInfo.cover || getVideoPoster(videoEl) || '',
-      noteId: pageInfo.noteId || '',
-      noteIdTrusted: Boolean(pageInfo.noteIdTrusted),
-      noteIdSource: pageInfo.noteIdSource || '',
+      title: matchedInfo?.title || pageInfo.title || '',
+      author: matchedInfo?.author || pageInfo.author || '',
+      cover: matchedInfo?.cover || pageInfo.cover || getVideoPoster(videoEl) || '',
+      noteId: matchedInfo?.noteId || pageInfo.noteId || '',
+      noteIdTrusted: Boolean(matchedInfo?.noteIdTrusted || pageInfo.noteIdTrusted),
+      noteIdSource: matchedInfo?.noteIdSource || pageInfo.noteIdSource || '',
       source: 'dom',
       timestamp: Date.now()
     };
   }
 
   /**
-   * 对于 blob URL，尝试找到对应的真实视频 URL
-   * @param {HTMLVideoElement} videoEl - video 元素
-   * @returns {string|null} 真实视频 URL
+   * 为当前页面选择最可信的视频候选。
+   * @param {HTMLVideoElement|HTMLCanvasElement} mediaEl
+   * @param {object} pageInfo
+   * @returns {object|null}
    */
-  function findRealUrlForBlob(videoEl) {
-    // 优先从网络捕获中查找
-    for (const [url, info] of capturedVideoUrls) {
-      if (XhsUtils.isVideoUrl(url)) {
-        return info.url || url;
+  function findCapturedVideoForCurrentPage(mediaEl, pageInfo = null) {
+    const context = pageInfo || (XhsUtils.isNotePage(window.location.href) ? extractPageVideoInfo() : {});
+    const capturedMatch = rankCurrentPageVideoCandidates(collectCurrentPageVideoCandidates(false), context, mediaEl)[0]?.info;
+    if (capturedMatch) return capturedMatch;
+
+    return rankCurrentPageVideoCandidates(collectCurrentPageVideoCandidates(true), context, mediaEl)[0]?.info || null;
+  }
+
+  /**
+   * 收集当前 SPA 页面内可用的视频候选，避免 performance 里上一条笔记的资源残留。
+   * @param {boolean} includePerformanceFallback
+   * @returns {Array<object>}
+   */
+  function collectCurrentPageVideoCandidates(includePerformanceFallback = false) {
+    const byUrl = new Map();
+
+    for (const info of capturedVideoUrls.values()) {
+      addVideoCandidate(byUrl, info);
+    }
+
+    if (includePerformanceFallback) {
+      const resources = performance.getEntriesByType('resource');
+      for (const entry of resources) {
+        if (!isPerformanceVideoEntry(entry)) continue;
+        if (entry.startTime < currentPageStartedAt - 250) continue;
+        addVideoCandidate(byUrl, {
+          url: XhsUtils.tryRemoveWatermark(entry.name),
+          originalUrl: entry.name,
+          noWatermark: XhsUtils.tryRemoveWatermark(entry.name) !== entry.name,
+          source: 'performance',
+          pageUrl: window.location.href,
+          pageNoteId: XhsUtils.extractNoteId(window.location.href) || '',
+          timestamp: Math.round(performance.timeOrigin + entry.startTime)
+        });
       }
     }
 
-    // 从 Performance API 获取
-    const resources = performance.getEntriesByType('resource');
-    for (const entry of resources) {
-      if (isPerformanceVideoEntry(entry)) {
-        return entry.name;
+    return Array.from(byUrl.values());
+  }
+
+  /**
+   * 根据当前笔记上下文给候选排序。
+   * @param {Array<object>} candidates
+   * @param {object} context
+   * @param {HTMLElement} mediaEl
+   * @returns {Array<{info: object, score: number}>}
+   */
+  function rankCurrentPageVideoCandidates(candidates, context, mediaEl) {
+    return candidates
+      .map((info) => ({
+        info,
+        score: scoreCapturedVideoCandidate(info, context, mediaEl)
+      }))
+      .filter((item) => item.score > -1000)
+      .sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * 向候选 Map 写入 URL 有效的视频候选。
+   * @param {Map<string, object>} byUrl
+   * @param {object} info
+   */
+  function addVideoCandidate(byUrl, info) {
+    if (!info?.url || !XhsUtils.isVideoUrl(info.url)) return;
+    const cleanUrl = XhsUtils.tryRemoveWatermark(info.url);
+    const existing = byUrl.get(cleanUrl);
+    const normalized = {
+      ...info,
+      url: cleanUrl,
+      originalUrl: info.originalUrl || info.url,
+      timestamp: info.timestamp || Date.now()
+    };
+    if (!existing || scoreCandidateCompleteness(normalized) >= scoreCandidateCompleteness(existing)) {
+      byUrl.set(cleanUrl, normalized);
+    }
+  }
+
+  /**
+   * 候选完整度评分，用于同 URL 合并。
+   * @param {object} info
+   * @returns {number}
+   */
+  function scoreCandidateCompleteness(info) {
+    let score = 0;
+    if (info.source === 'page-api' || info.source === 'api') score += 1000;
+    if (info.noteId || info.pageNoteId) score += 500;
+    if (info.title) score += 120;
+    if (info.cover) score += 120;
+    score += Math.max(0, 100 - Math.min(100, (Date.now() - (info.timestamp || 0)) / 1000));
+    return score;
+  }
+
+  /**
+   * 当前页候选评分。明确属于其它笔记的候选会被排除。
+   * @param {object} info
+   * @param {object} pageInfo
+   * @param {HTMLElement} mediaEl
+   * @returns {number}
+   */
+  function scoreCapturedVideoCandidate(info, pageInfo, mediaEl) {
+    const currentNoteId = pageInfo?.noteId || XhsUtils.extractNoteId(window.location.href) || '';
+    const candidateNoteId = info.noteId || info.pageNoteId || '';
+
+    if (currentNoteId && candidateNoteId && candidateNoteId !== currentNoteId) {
+      return -Infinity;
+    }
+
+    if (info.pageUrl && info.pageUrl !== window.location.href) {
+      const infoNoteId = XhsUtils.extractNoteId(info.pageUrl) || '';
+      if (!currentNoteId || (infoNoteId && infoNoteId !== currentNoteId)) {
+        return -Infinity;
       }
     }
 
-    return null;
+    let score = 0;
+    if (currentNoteId && candidateNoteId === currentNoteId) score += 1200;
+    if (info.pageUrl === window.location.href) score += 400;
+    if (info.source === 'page-api' || info.source === 'api') score += 220;
+    if (info.source === 'performance') score += 80;
+    if (info.title) score += 40;
+    if (info.cover) score += 40;
+    if (info.noWatermark) score += 20;
+    if (/\.mp4(?:$|\?)/i.test(info.url)) score += 12;
+    if (/\.m3u8(?:$|\?)/i.test(info.url)) score -= 5;
+
+    const mediaRect = mediaEl?.getBoundingClientRect?.();
+    if (mediaRect && mediaRect.width > 100 && mediaRect.height > 100) {
+      score += 10;
+    }
+
+    score += Math.max(0, 100 - Math.min(100, (Date.now() - (info.timestamp || 0)) / 1000));
+    return score;
   }
 
   /**
@@ -1027,6 +1152,7 @@
     if (newUrl !== currentPageUrl) {
       console.log('[XHS下载器] 检测到页面导航:', currentPageUrl, '->', newUrl);
       currentPageUrl = newUrl;
+      currentPageStartedAt = performance.now();
       // 重置状态：必须清空网络捕获缓存，否则上一篇笔记的视频会串到当前页
       detectedVideos = [];
       processedElements = new WeakSet();
@@ -1052,11 +1178,9 @@
    * @returns {object|null}
    */
   function findVideoForCanvas(canvas) {
-    if (capturedVideoUrls.size === 0) return null;
     const pageInfo = XhsUtils.isNotePage(window.location.href) ? extractPageVideoInfo() : {};
-    const entries = Array.from(capturedVideoUrls.values());
-    const latest = entries[entries.length - 1];
-    if (!latest || !latest.url) return null;
+    const latest = findCapturedVideoForCurrentPage(canvas, pageInfo);
+    if (!latest?.url) return null;
     return {
       id: XhsUtils.generateId(),
       url: latest.url,
@@ -1125,17 +1249,23 @@
       const videoInfo = getVideoInfo();
       if (videoInfo) {
         downloadVideo(videoInfo);
-      } else if (capturedVideoUrls.size > 0) {
-        const entries = Array.from(capturedVideoUrls.values());
-        const latest = entries[entries.length - 1];
-        if (latest && latest.url) {
+      } else {
+        const pageInfo = XhsUtils.isNotePage(window.location.href) ? extractPageVideoInfo() : {};
+        const latest = findCapturedVideoForCurrentPage(container, pageInfo);
+        if (latest?.url) {
           downloadVideo({
             id: XhsUtils.generateId(),
             url: latest.url,
-            title: '',
-            author: '',
-            source: 'network'
+            title: latest.title || pageInfo.title || '',
+            author: latest.author || pageInfo.author || '',
+            cover: latest.cover || pageInfo.cover || '',
+            noteId: latest.noteId || pageInfo.noteId || '',
+            noteIdTrusted: Boolean(latest.noteIdTrusted || pageInfo.noteIdTrusted),
+            noteIdSource: latest.noteIdSource || pageInfo.noteIdSource || '',
+            source: latest.source || 'network'
           });
+        } else {
+          showToast('未检测到当前视频，请稍等后重试');
         }
       }
     });
