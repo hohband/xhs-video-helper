@@ -167,12 +167,59 @@
   }
 
   function extractVideoContext(obj, context = {}) {
+    const noteId = firstTrustedNoteId(obj);
+    const title = firstNonEmpty(
+      obj.note_card?.display_title,
+      obj.note_card?.title,
+      obj.noteCard?.displayTitle,
+      obj.noteCard?.title,
+      obj.display_title,
+      obj.displayTitle,
+      obj.title,
+      obj.desc
+    );
+    const author = firstNonEmpty(
+      obj.user?.nickname,
+      obj.user?.nick_name,
+      obj.user?.name,
+      obj.author?.nickname,
+      obj.author?.name,
+      obj.note_card?.user?.nickname,
+      obj.note_card?.user?.nick_name,
+      obj.noteCard?.user?.nickname
+    );
+    const cover = firstVideoCover(obj);
+    const hasCardScope = Boolean(
+      noteId ||
+      obj.note_card ||
+      obj.noteCard ||
+      obj.video ||
+      obj.video_info ||
+      obj.videoInfo ||
+      (title && cover)
+    );
+
     return {
-      noteId: firstNonEmpty(obj.note_id, obj.noteId, obj.id, obj.note_card?.note_id, obj.noteCard?.noteId, context.noteId, ''),
-      title: firstNonEmpty(obj.title, obj.display_title, obj.displayTitle, obj.desc, obj.note_card?.display_title, obj.noteCard?.displayTitle, context.title, ''),
-      author: firstNonEmpty(obj.user?.nickname, obj.user?.nick_name, obj.user?.name, obj.author?.nickname, obj.author?.name, obj.note_card?.user?.nickname, context.author, ''),
-      cover: firstVideoCover(obj) || context.cover || ''
+      noteId: noteId || context.noteId || '',
+      noteIdTrusted: Boolean(noteId || context.noteIdTrusted),
+      noteIdSource: noteId ? 'explicit' : (context.noteIdSource || ''),
+      title: title || context.title || '',
+      author: author || context.author || '',
+      cover: hasCardScope && cover ? cover : (context.cover || '')
     };
+  }
+
+  function firstTrustedNoteId(obj) {
+    return firstNonEmpty(
+      obj.note_id,
+      obj.noteId,
+      obj.note_card?.note_id,
+      obj.note_card?.noteId,
+      obj.noteCard?.note_id,
+      obj.noteCard?.noteId,
+      obj.note?.note_id,
+      obj.note?.noteId
+    );
   }
 
   function firstNonEmpty(...values) {
@@ -218,6 +265,7 @@
   function normalizeCoverUrl(value) {
     const url = typeof value === 'string' ? value : '';
     if (!url || isVideoUrl(url)) return '';
+    if (/(avatar|icon|sprite|logo|placeholder)/i.test(url)) return '';
     if (url.startsWith('//')) return `https:${url}`;
     if (/^https?:\/\//i.test(url) || url.startsWith('data:image/')) return url;
     return '';

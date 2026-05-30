@@ -171,6 +171,28 @@ function setupMessageListener() {
         sendResponse({ urls: tabUrls });
         break;
 
+      case 'CLEAR_CAPTURED_URLS': {
+        // SPA 导航/重新检测时清空该标签页的缓存，防止旧笔记视频残留
+        const clearTabId = sender.tab?.id;
+        if (clearTabId == null) {
+          sendResponse({ success: false, error: '缺少来源标签页' });
+          break;
+        }
+
+        const keysToDelete = [];
+        for (const [key, value] of videoUrlCache) {
+          if (value.tabId === clearTabId) {
+            keysToDelete.push(key);
+          }
+        }
+
+        for (const key of keysToDelete) {
+          videoUrlCache.delete(key);
+        }
+        sendResponse({ success: true });
+        break;
+      }
+
       case 'VIDEOS_UPDATED':
         // 转发视频更新信息到 Popup（如果打开的话）
         forwardToPopup(message);

@@ -12,6 +12,9 @@
   /** Popup 当前展示一次稳定快照，避免页面预加载导致数量跳动 */
   let hasLoadedSnapshot = false;
 
+  /** 主动加载快照期间忽略异步推送，避免渲染过程数量跳动 */
+  let isLoadingSnapshot = false;
+
   /** 下载状态追踪 */
   const downloadStatus = new Map();
 
@@ -46,9 +49,10 @@
 
     // 监听来自 Background / Content Script 的消息
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-      if (message.type === 'VIDEOS_UPDATED' && !hasLoadedSnapshot) {
+      if (message.type === 'VIDEOS_UPDATED' && !hasLoadedSnapshot && !isLoadingSnapshot) {
         videoList = message.data.videos || [];
         renderVideoList();
+        hasLoadedSnapshot = true;
       }
       sendResponse({ received: true });
     });
@@ -59,13 +63,16 @@
    */
   async function loadVideos() {
     updateStatus('正在检测视频...');
+    isLoadingSnapshot = true;
 
     try {
       // 获取当前活动标签页
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
       if (!tab || !tab.url || !tab.url.includes('xiaohongshu.com')) {
+        videoList = [];
         showEmpty('请打开小红书页面后使用');
+        hasLoadedSnapshot = true;
         return;
       }
 
@@ -82,7 +89,7 @@
         data: { tabId: tab.id }
       });
       if (capturedResponse && capturedResponse.urls && (XhsUtils.isNotePage(tab.url) || videoList.length === 0)) {
-        mergeCapturedUrls(capturedResponse.urls);
+        mergeCapturedUrls(capturedResponse.urls, tab.url);
       }
 
       renderVideoList();
@@ -90,17 +97,21 @@
     } catch (err) {
       console.error('[XHS下载器] 加载视频失败:', err);
       showEmpty('无法检测视频，请刷新小红书页面');
+    } finally {
+      isLoadingSnapshot = false;
     }
   }
 
   /**
    * 合并网络捕获的视频 URL
    * @param {Array} capturedUrls - 捕获的视频 URL 列表
+   * @param {string} pageUrl - 当前标签页 URL
    */
-  function mergeCapturedUrls(capturedUrls) {
+  function mergeCapturedUrls(capturedUrls, pageUrl = '') {
     if (!capturedUrls || capturedUrls.length === 0) return;
 
     const existingUrls = new Set(videoList.map((v) => v.url.split('?')[0]));
+    const pageNoteId = XhsUtils.isNotePage(pageUrl) ? XhsUtils.extractNoteId(pageUrl) : '';
 
     for (const item of capturedUrls) {
       const url = item.url;
@@ -116,11 +127,15 @@
           url: cleanUrl,
           originalUrl: url,
           noWatermark: cleanUrl !== url,
-          title: '',
-          author: '',
-          cover: '',
-          noteId: '',
-          source: 'network'
+          title: item.title || '',
+          author: item.author || '',
+          cover: item.cover || '',
+          noteId: item.noteId || pageNoteId || '',
+          noteIdTrusted: Boolean(item.noteIdTrusted || pageNoteId),
+          noteIdSource: item.noteIdSource || (pageNoteId ? 'page-url' : ''),
+          cardUrl: item.cardUrl || '',
+          source: item.source || 'network',
+          timestamp: item.timestamp || Date.now()
         });
         existingUrls.add(baseUrl);
       }
@@ -178,9 +193,10 @@
     const coverWrapper = document.createElement('div');
     coverWrapper.className = 'cover-wrapper';
 
-    if (video.cover) {
+    const safeCover = getSafeImageSrc(video.cover);
+    if (safeCover) {
       const img = document.createElement('img');
-      img.src = escapeHtml(video.cover);
+      img.src = safeCover;
       img.alt = '封面';
       img.loading = 'lazy';
       img.onerror = function () {
@@ -438,6 +454,7 @@
    */
   async function handleRefresh() {
     hasLoadedSnapshot = false;
+    videoList = [];
     elements.refreshBtn.classList.add('spinning');
     updateStatus('正在重新检测...');
 
@@ -503,6 +520,24 @@
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+  }
+
+  /**
+   * 只允许安全图片 URL 进入 img.src，避免消息数据绕过上游过滤。
+   * @param {string} value
+   * @returns {string}
+   */
+  function getSafeImageSrc(value) {
+    if (!value || typeof value !== 'string') return '';
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value)) return value;
+
+    try {
+      const url = value.startsWith('//') ? `https:${value}` : value;
+      const parsed = new URL(url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch (e) {
+      return '';
+    }
   }
 
   // 启动

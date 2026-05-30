@@ -160,19 +160,197 @@ const XhsUtils = (() => {
   }
 
   /**
-   * 去重视频列表（基于 URL）
+   * 去重视频列表
+   * 只有可信 noteId 才按笔记聚合，否则回退到视频 URL 路径，避免瀑布流父级 id 误删不同卡片。
    * @param {Array} videos - 视频信息列表
    * @returns {Array} 去重后的列表
    */
   function deduplicateVideos(videos) {
-    const seen = new Set();
-    return videos.filter((video) => {
-      if (!video || !video.url) return false;
-      const key = video.url.split('?')[0]; // 忽略查询参数差异
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    const byKey = new Map();
+    const order = [];
+
+    for (const rawVideo of videos) {
+      const video = normalizeVideoCandidate(rawVideo);
+      if (!video) continue;
+
+      const key = getVideoDedupKey(video);
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, video);
+        order.push(key);
+        continue;
+      }
+
+      byKey.set(key, mergeDuplicateVideos(existing, video));
+    }
+
+    return order.map((key) => byKey.get(key));
+  }
+
+  /**
+   * 标准化待合并的视频候选
+   * @param {object} video
+   * @returns {object|null}
+   */
+  function normalizeVideoCandidate(video) {
+    if (!video || !video.url || !isVideoUrl(video.url)) return null;
+
+    const cleanUrl = tryRemoveWatermark(video.url);
+    return {
+      ...video,
+      id: video.id || generateId(),
+      url: cleanUrl,
+      originalUrl: video.originalUrl || video.url,
+      noWatermark: Boolean(video.noWatermark || cleanUrl !== video.url)
+    };
+  }
+
+  /**
+   * 生成稳定去重 key
+   * @param {object} video
+   * @returns {string}
+   */
+  function getVideoDedupKey(video) {
+    const noteId = getReliableNoteId(video);
+    if (noteId) return `note:${noteId}`;
+
+    const urlKey = getUrlWithoutQuery(video.url);
+    const cardKey = getStableText(video.cardUrl || video.cardId);
+    return cardKey ? `card:${cardKey}|url:${urlKey}` : `url:${urlKey}`;
+  }
+
+  /**
+   * 判断 noteId 是否足够可信，可用于跨码流聚合
+   * @param {object} video
+   * @returns {string}
+   */
+  function getReliableNoteId(video) {
+    const noteId = getStableText(video.noteId);
+    if (!noteId || video.noteIdTrusted === false || video.noteIdSource === 'generic-id') return '';
+    if (video.noteIdTrusted === true) return noteId;
+    return /^[a-f0-9]{16,32}$/i.test(noteId) ? noteId : '';
+  }
+
+  /**
+   * 合并重复候选，保留评分更高的下载 URL，同时补齐更完整的元信息
+   * @param {object} existing
+   * @param {object} incoming
+   * @returns {object}
+   */
+  function mergeDuplicateVideos(existing, incoming) {
+    const existingScore = scoreVideoCandidate(existing);
+    const incomingScore = scoreVideoCandidate(incoming);
+    const primary = incomingScore > existingScore ? incoming : existing;
+    const secondary = primary === incoming ? existing : incoming;
+
+    return {
+      ...secondary,
+      ...primary,
+      id: primary.id || secondary.id || generateId(),
+      title: chooseText(primary.title, secondary.title),
+      author: chooseText(primary.author, secondary.author),
+      cover: chooseCover(primary.cover, secondary.cover),
+      noteId: getReliableNoteId(primary) || getReliableNoteId(secondary) || chooseText(primary.noteId, secondary.noteId),
+      noteIdTrusted: primary.noteIdTrusted === true || secondary.noteIdTrusted === true,
+      noteIdSource: primary.noteIdSource || secondary.noteIdSource || '',
+      cardUrl: primary.cardUrl || secondary.cardUrl || '',
+      originalUrl: primary.originalUrl || secondary.originalUrl || primary.url,
+      noWatermark: Boolean(primary.noWatermark || secondary.noWatermark),
+      timestamp: Math.min(primary.timestamp || Date.now(), secondary.timestamp || Date.now()),
+      qualityScore: Math.max(existingScore, incomingScore)
+    };
+  }
+
+  /**
+   * 给候选打分，避免低质量 network/performance 条目覆盖 page-api 元信息
+   * @param {object} video
+   * @returns {number}
+   */
+  function scoreVideoCandidate(video) {
+    const sourceWeights = {
+      'page-api': 80,
+      api: 70,
+      dom: 55,
+      network: 35,
+      performance: 25
+    };
+
+    let score = sourceWeights[video.source] || 40;
+    if (getReliableNoteId(video)) score += 25;
+    if (video.title) score += 12;
+    if (video.author) score += 6;
+    if (isUsableCoverUrl(video.cover)) score += 18;
+    if (video.noWatermark) score += 8;
+    if (/\.mp4(?:$|\?)/i.test(video.url)) score += 5;
+    if (/\.m3u8(?:$|\?)/i.test(video.url)) score -= 3;
+    return score;
+  }
+
+  /**
+   * 取更适合展示的文本
+   * @param {string} preferred
+   * @param {string} fallback
+   * @returns {string}
+   */
+  function chooseText(preferred, fallback) {
+    const first = getStableText(preferred);
+    const second = getStableText(fallback);
+    if (!first) return second;
+    if (!second) return first;
+    return first.length >= second.length ? first : second;
+  }
+
+  /**
+   * 取更适合展示的封面 URL
+   * @param {string} preferred
+   * @param {string} fallback
+   * @returns {string}
+   */
+  function chooseCover(preferred, fallback) {
+    if (isUsableCoverUrl(preferred)) return preferred;
+    if (isUsableCoverUrl(fallback)) return fallback;
+    return '';
+  }
+
+  /**
+   * 判断封面是否可用于展示
+   * @param {string} url
+   * @returns {boolean}
+   */
+  function isUsableCoverUrl(url) {
+    if (!url || typeof url !== 'string' || isVideoUrl(url)) return false;
+    const lower = url.toLowerCase();
+    if (lower.startsWith('data:image/')) return true;
+    if (!/^https?:\/\//i.test(lower) && !lower.startsWith('//')) return false;
+    return !/(avatar|icon|sprite|logo|placeholder)/i.test(lower);
+  }
+
+  /**
+   * 去掉查询参数后的 URL
+   * @param {string} url
+   * @returns {string}
+   */
+  function getUrlWithoutQuery(url) {
+    if (!url || typeof url !== 'string') return '';
+    try {
+      const urlObj = new URL(url, typeof location !== 'undefined' ? location.href : undefined);
+      urlObj.search = '';
+      urlObj.hash = '';
+      return urlObj.toString();
+    } catch (e) {
+      return url.split('?')[0].split('#')[0];
+    }
+  }
+
+  /**
+   * 稳定化文本字段
+   * @param {any} value
+   * @returns {string}
+   */
+  function getStableText(value) {
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number') return String(value);
+    return '';
   }
 
   /**

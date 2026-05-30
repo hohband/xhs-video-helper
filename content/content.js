@@ -89,13 +89,8 @@
         for (const entry of list.getEntries()) {
           if (isPerformanceVideoEntry(entry)) {
             const url = entry.name;
-            if (url && !capturedVideoUrls.has(url)) {
+            if (upsertCapturedVideo({ url }, 'performance')) {
               console.log('[XHS下载器] Performance API 捕获视频 URL:', url);
-              capturedVideoUrls.set(url, {
-                url: url,
-                timestamp: Date.now(),
-                source: 'performance'
-              });
             }
           }
         }
@@ -170,15 +165,10 @@
       let hasNewVideo = false;
 
       for (const vInfo of videos) {
-        if (!vInfo?.url || capturedVideoUrls.has(vInfo.url)) continue;
-        console.log('[XHS下载器] 页面请求中提取视频 URL:', vInfo.url);
-        capturedVideoUrls.set(vInfo.url, {
-          ...vInfo,
-          timestamp: Date.now(),
-          source: 'page-api',
-          apiUrl: message.apiUrl || ''
-        });
-        hasNewVideo = true;
+        if (upsertCapturedVideo(vInfo, 'page-api', { apiUrl: message.apiUrl || '' })) {
+          console.log('[XHS下载器] 页面请求中提取视频 URL:', vInfo.url);
+          hasNewVideo = true;
+        }
       }
 
       if (hasNewVideo) {
@@ -186,6 +176,45 @@
         injectDownloadButtons();
       }
     });
+  }
+
+  /**
+   * 写入网络/API 捕获的视频候选。相同 URL 后到的结构化信息可以补齐先到的 performance 条目。
+   * @param {object} vInfo
+   * @param {string} source
+   * @param {object} extra
+   * @returns {boolean} 是否新增或改善了候选
+   */
+  function upsertCapturedVideo(vInfo, source, extra = {}) {
+    if (!vInfo?.url || !XhsUtils.isVideoUrl(vInfo.url)) return false;
+
+    const cleanUrl = XhsUtils.tryRemoveWatermark(vInfo.url);
+    const candidate = {
+      ...vInfo,
+      ...extra,
+      url: cleanUrl,
+      originalUrl: vInfo.originalUrl || vInfo.url,
+      noWatermark: Boolean(vInfo.noWatermark || cleanUrl !== vInfo.url),
+      source: source || vInfo.source || 'network',
+      timestamp: Date.now()
+    };
+
+    const existing = capturedVideoUrls.get(cleanUrl);
+    if (!existing) {
+      capturedVideoUrls.set(cleanUrl, candidate);
+      return true;
+    }
+
+    const [merged] = XhsUtils.deduplicateVideos([existing, candidate]);
+    const changed = JSON.stringify(merged) !== JSON.stringify(existing);
+    if (changed) {
+      capturedVideoUrls.set(cleanUrl, {
+        ...existing,
+        ...merged,
+        timestamp: candidate.timestamp
+      });
+    }
+    return changed;
   }
 
   /**
@@ -254,13 +283,8 @@
       const data = JSON.parse(responseText);
       const videoUrls = findVideoUrlsInObject(data);
       for (const vInfo of videoUrls) {
-        if (!capturedVideoUrls.has(vInfo.url)) {
+        if (upsertCapturedVideo(vInfo, 'api', { apiUrl })) {
           console.log('[XHS下载器] API 响应中提取视频 URL:', vInfo.url);
-          capturedVideoUrls.set(vInfo.url, {
-            ...vInfo,
-            timestamp: Date.now(),
-            source: 'api'
-          });
         }
       }
     } catch (e) {
@@ -365,12 +389,64 @@
    * @returns {object}
    */
   function extractVideoContext(obj, context = {}) {
+    const noteId = firstTrustedNoteId(obj);
+    const title = firstNonEmpty(
+      obj.note_card?.display_title,
+      obj.note_card?.title,
+      obj.noteCard?.displayTitle,
+      obj.noteCard?.title,
+      obj.display_title,
+      obj.displayTitle,
+      obj.title,
+      obj.desc
+    );
+    const author = firstNonEmpty(
+      obj.user?.nickname,
+      obj.user?.nick_name,
+      obj.user?.name,
+      obj.author?.nickname,
+      obj.author?.name,
+      obj.note_card?.user?.nickname,
+      obj.note_card?.user?.nick_name,
+      obj.noteCard?.user?.nickname
+    );
+    const cover = firstVideoCover(obj);
+    const hasCardScope = Boolean(
+      noteId ||
+      obj.note_card ||
+      obj.noteCard ||
+      obj.video ||
+      obj.video_info ||
+      obj.videoInfo ||
+      (title && cover)
+    );
+
     return {
-      noteId: firstNonEmpty(obj.note_id, obj.noteId, obj.id, obj.note_card?.note_id, obj.noteCard?.noteId, context.noteId, ''),
-      title: firstNonEmpty(obj.title, obj.display_title, obj.displayTitle, obj.desc, obj.note_card?.display_title, obj.noteCard?.displayTitle, context.title, ''),
-      author: firstNonEmpty(obj.user?.nickname, obj.user?.nick_name, obj.user?.name, obj.author?.nickname, obj.author?.name, obj.note_card?.user?.nickname, context.author, ''),
-      cover: firstVideoCover(obj) || context.cover || ''
+      noteId: noteId || context.noteId || '',
+      noteIdTrusted: Boolean(noteId || context.noteIdTrusted),
+      noteIdSource: noteId ? 'explicit' : (context.noteIdSource || ''),
+      title: title || context.title || '',
+      author: author || context.author || '',
+      cover: hasCardScope && cover ? cover : (context.cover || '')
     };
+  }
+
+  /**
+   * 只接受小红书明确笔记字段，不使用裸 id，避免把列表/容器 id 当作 noteId。
+   * @param {object} obj
+   * @returns {string}
+   */
+  function firstTrustedNoteId(obj) {
+    return firstNonEmpty(
+      obj.note_id,
+      obj.noteId,
+      obj.note_card?.note_id,
+      obj.note_card?.noteId,
+      obj.noteCard?.note_id,
+      obj.noteCard?.noteId,
+      obj.note?.note_id,
+      obj.note?.noteId
+    );
   }
 
   /**
@@ -431,6 +507,7 @@
   function normalizeCoverUrl(value) {
     const url = typeof value === 'string' ? value : '';
     if (!url || XhsUtils.isVideoUrl(url)) return '';
+    if (/(avatar|icon|sprite|logo|placeholder)/i.test(url)) return '';
     if (url.startsWith('//')) return `https:${url}`;
     if (/^https?:\/\//i.test(url) || url.startsWith('data:image/')) return url;
     return '';
@@ -508,6 +585,9 @@
           author: info.author || pageInfo.author || '',
           cover: info.cover || pageInfo.cover || '',
           noteId: info.noteId || pageInfo.noteId || '',
+          noteIdTrusted: Boolean(info.noteIdTrusted || pageInfo.noteIdTrusted),
+          noteIdSource: info.noteIdSource || pageInfo.noteIdSource || '',
+          cardUrl: info.cardUrl || '',
           source: info.source || 'network',
           timestamp: Date.now()
         });
@@ -531,7 +611,13 @@
    * @returns {boolean}
    */
   function hasStructuredVideoInfo(info) {
-    return Boolean(info && (info.title || info.cover || info.noteId || info.source === 'page-api' || info.source === 'api'));
+    return Boolean(info && (
+      info.title ||
+      info.cover ||
+      (info.noteId && info.noteIdTrusted !== false) ||
+      info.source === 'page-api' ||
+      info.source === 'api'
+    ));
   }
 
   /**
@@ -541,8 +627,8 @@
    * @returns {number}
    */
   function compareVideos(a, b) {
-    const aKey = a.noteId || a.url || '';
-    const bKey = b.noteId || b.url || '';
+    const aKey = (a.noteId && a.noteIdTrusted !== false ? a.noteId : a.url) || '';
+    const bKey = (b.noteId && b.noteIdTrusted !== false ? b.noteId : b.url) || '';
     return aKey.localeCompare(bKey);
   }
 
@@ -613,6 +699,8 @@
       author: pageInfo.author || '',
       cover: pageInfo.cover || getVideoPoster(videoEl) || '',
       noteId: pageInfo.noteId || '',
+      noteIdTrusted: Boolean(pageInfo.noteIdTrusted),
+      noteIdSource: pageInfo.noteIdSource || '',
       source: 'dom',
       timestamp: Date.now()
     };
@@ -685,8 +773,14 @@
       title: '',
       author: '',
       cover: '',
-      noteId: XhsUtils.extractNoteId(window.location.href)
+      noteId: XhsUtils.extractNoteId(window.location.href),
+      noteIdTrusted: false,
+      noteIdSource: ''
     };
+    if (info.noteId) {
+      info.noteIdTrusted = true;
+      info.noteIdSource = 'page-url';
+    }
 
     // ========== 策略 1: 从 window.__INITIAL_STATE__ 获取（最准确）==========
     try {
@@ -741,6 +835,24 @@
     } catch (e) { /* 静默处理 */ }
 
     // ========== 策略 4: 基于标签层级和文本内容的选择器 ==========
+
+    try {
+      const noteAuthorLink = Array.from(document.querySelectorAll('a[href*="/user/profile/"]'))
+        .find((el) => {
+          const href = el.href || '';
+          const text = el.textContent?.trim() || '';
+          return text &&
+            text.length <= 30 &&
+            !isNoiseText(text) &&
+            href.includes('pc_note') &&
+            !href.includes('pc_comment') &&
+            (el.classList.contains('name') || el.querySelector('.username'));
+        });
+      const noteAuthor = noteAuthorLink?.textContent?.trim() || '';
+      if (noteAuthor && (!info.author || info.author.startsWith('小红薯'))) {
+        info.author = noteAuthor;
+      }
+    } catch (e) { /* 静默处理 */ }
 
     // 标题：优先 h1，其次找页面中最大的文本块（小红书标题通常在笔记头部）
     if (!info.title) {
@@ -898,6 +1010,16 @@
   }
 
   /**
+   * 通知 Background 清空当前标签页的网络捕获缓存
+   * 避免 SPA 导航后上一页的视频 URL 仍残留在后台缓存中
+   */
+  function clearBackgroundCapturedUrls() {
+    XhsUtils.sendMessage({ type: 'CLEAR_CAPTURED_URLS' }).catch(() => {
+      // 扩展上下文可能已失效，静默处理
+    });
+  }
+
+  /**
    * 处理页面导航
    */
   function handleNavigation() {
@@ -905,10 +1027,12 @@
     if (newUrl !== currentPageUrl) {
       console.log('[XHS下载器] 检测到页面导航:', currentPageUrl, '->', newUrl);
       currentPageUrl = newUrl;
-      // 重置状态
+      // 重置状态：必须清空网络捕获缓存，否则上一篇笔记的视频会串到当前页
       detectedVideos = [];
       processedElements = new WeakSet();
       videoElementMap.clear();
+      capturedVideoUrls.clear();
+      clearBackgroundCapturedUrls();
       // 移除旧的下载按钮
       document.querySelectorAll('.xhs-download-btn').forEach((el) => el.remove());
       // 延迟重新检测
@@ -938,11 +1062,13 @@
       url: latest.url,
       originalUrl: latest.originalUrl || latest.url,
       noWatermark: latest.noWatermark || false,
-      title: pageInfo.title || '',
-      author: pageInfo.author || '',
-      cover: pageInfo.cover || '',
-      noteId: pageInfo.noteId || '',
-      source: 'network',
+      title: latest.title || pageInfo.title || '',
+      author: latest.author || pageInfo.author || '',
+      cover: latest.cover || pageInfo.cover || '',
+      noteId: latest.noteId || pageInfo.noteId || '',
+      noteIdTrusted: Boolean(latest.noteIdTrusted || pageInfo.noteIdTrusted),
+      noteIdSource: latest.noteIdSource || pageInfo.noteIdSource || '',
+      source: latest.source || 'network',
       timestamp: Date.now()
     };
   }
@@ -1161,7 +1287,6 @@
 
         case 'REDETECT':
           detectedVideos = [];
-          capturedVideoUrls.clear();
           videoElementMap.clear();
           document.querySelectorAll('.xhs-download-btn').forEach((el) => el.remove());
           setTimeout(() => {
