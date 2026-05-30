@@ -15,9 +15,9 @@
           <rect width="24" height="24" rx="6" fill="#FF2442"/>
           <path d="M8 5l10 7-10 7V5z" fill="white"/>
         </svg>
-        <h1 class="header-title">小红书视频下载</h1>
+        <h1 class="header-title" data-i18n="appShortName">小红书视频下载</h1>
       </div>
-      <button class="refresh-btn" id="refreshBtn" title="重新检测">
+      <button class="refresh-btn" id="refreshBtn" title="重新检测" data-i18n-title="refresh">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
           <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -27,7 +27,7 @@
 
     <!-- 状态栏 -->
     <div class="status-bar" id="statusBar">
-      <span class="status-text" id="statusText">正在检测视频...</span>
+      <span class="status-text" id="statusText" data-i18n="detectingVideos">正在检测视频...</span>
       <span class="status-count" id="statusCount"></span>
     </div>
 
@@ -42,9 +42,9 @@
         <rect x="2" y="4" width="20" height="16" rx="2" stroke="#d0d0d8" stroke-width="1.5"/>
         <path d="M10 9l5 3-5 3V9z" stroke="#d0d0d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <p class="empty-title">未检测到视频</p>
-      <p class="empty-desc">请打开包含视频的小红书页面</p>
-      <button class="retry-btn" id="retryBtn">重新检测</button>
+      <p class="empty-title" data-i18n="noVideoDetected">未检测到视频</p>
+      <p class="empty-desc" data-i18n="openVideoPageHint">请打开包含视频的小红书页面</p>
+      <button class="retry-btn" id="retryBtn" data-i18n="refresh">重新检测</button>
     </div>
 
     <!-- 批量操作栏 -->
@@ -53,14 +53,14 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
           <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        全部下载
+        <span data-i18n="downloadAll">全部下载</span>
       </button>
       <span class="batch-info" id="batchInfo"></span>
     </div>
 
     <!-- 页脚 -->
     <footer class="popup-footer">
-      <span class="footer-text">仅用于个人学习 · 请尊重原创内容</span>
+      <span class="footer-text" data-i18n="footerText">仅用于个人学习 · 请尊重原创内容</span>
     </footer>
   </div>
 

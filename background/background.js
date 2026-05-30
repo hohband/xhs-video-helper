@@ -12,6 +12,23 @@ const videoUrlCache = new Map();
 const downloadTracker = new Map();
 
 /**
+ * 获取后台脚本本地化文案
+ * @param {string} key
+ * @param {string|string[]} substitutions
+ * @returns {string}
+ */
+function t(key, substitutions = []) {
+  const args = Array.isArray(substitutions) ? substitutions : [substitutions];
+  try {
+    const message = chrome.i18n?.getMessage?.(key, args);
+    if (message) return message;
+  } catch (e) {
+    // Keep fallback below.
+  }
+  return args.length > 0 ? `${key}: ${args.join(', ')}` : key;
+}
+
+/**
  * 初始化 Background Service Worker
  */
 function initBackground() {
@@ -222,20 +239,20 @@ function setupMessageListener() {
  */
 async function handleDownload(data, tab) {
   if (!data || !data.url) {
-    throw new Error('缺少视频 URL');
+    throw new Error(t('missingVideoUrl'));
   }
 
   // URL 合法性校验：仅允许 http/https 协议
   try {
     const urlObj = new URL(data.url);
     if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
-      throw new Error('不安全的 URL 协议');
+      throw new Error(t('unsafeUrlProtocol'));
     }
   } catch (e) {
-    throw new Error('视频 URL 格式无效: ' + e.message);
+    throw new Error(t('invalidVideoUrl', [e.message]));
   }
 
-  const fileName = data.fileName || `小红书视频_${Date.now()}.mp4`;
+  const fileName = data.fileName || `${t('fileNamePrefix')}_${t('videoFallbackTitle')}_${Date.now()}.mp4`;
 
   try {
     const downloadId = await chrome.downloads.download({
@@ -280,7 +297,7 @@ async function handleDownloadFallback(data, tab) {
 
     // 方案1：通过 offscreen document 或直接用 chrome.downloads 重试
     // 某些情况下 chrome.downloads.download 失败是因为临时网络问题，重试一次
-    const fileName = data.fileName || `小红书视频_${Date.now()}.mp4`;
+    const fileName = data.fileName || `${t('fileNamePrefix')}_${t('videoFallbackTitle')}_${Date.now()}.mp4`;
 
     try {
       const downloadId = await chrome.downloads.download({
@@ -321,10 +338,10 @@ async function handleDownloadFallback(data, tab) {
       }
     }
 
-    throw new Error('所有下载方案均失败');
+    throw new Error(t('allDownloadMethodsFailed'));
   } catch (err) {
     console.error('[XHS下载器] 备用下载方案也失败:', err);
-    throw new Error(`下载失败: ${err.message}`);
+    throw new Error(t('downloadFailedWithError', [err.message]));
   }
 }
 
@@ -346,7 +363,7 @@ function setupDownloadListener() {
         // 通知 Content Script
         notifyDownloadComplete(tracker);
       } else if (delta.state.current === 'interrupted') {
-        tracker.error = delta.error?.current || '下载中断';
+        tracker.error = delta.error?.current || t('downloadInterrupted');
         console.warn('[XHS下载器] 下载中断:', tracker.fileName, tracker.error);
       }
     }

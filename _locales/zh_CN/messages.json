@@ -1,0 +1,158 @@
+{
+  "appName": {
+    "message": "小红书视频下载器"
+  },
+  "appShortName": {
+    "message": "小红书视频下载"
+  },
+  "appDescription": {
+    "message": "一键下载小红书笔记中的视频，支持批量下载和无水印视频提取"
+  },
+  "refresh": {
+    "message": "重新检测"
+  },
+  "detectingVideos": {
+    "message": "正在检测视频..."
+  },
+  "redetectingVideos": {
+    "message": "正在重新检测..."
+  },
+  "openXhsPage": {
+    "message": "请打开小红书页面后使用"
+  },
+  "openVideoPageHint": {
+    "message": "请打开包含视频的小红书页面"
+  },
+  "unableDetectRefresh": {
+    "message": "无法检测视频，请刷新小红书页面"
+  },
+  "noVideoDetected": {
+    "message": "未检测到视频"
+  },
+  "detectedVideoCount": {
+    "message": "已检测到 $COUNT$ 个视频",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchVideoCount": {
+    "message": "共 $COUNT$ 个视频",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusVideoCount": {
+    "message": "$COUNT$ 个视频",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "downloadAll": {
+    "message": "全部下载"
+  },
+  "footerText": {
+    "message": "仅用于个人学习 · 请尊重原创内容"
+  },
+  "coverAlt": {
+    "message": "封面"
+  },
+  "noWatermark": {
+    "message": "无水印"
+  },
+  "unknownTitle": {
+    "message": "未知标题"
+  },
+  "networkCapture": {
+    "message": "网络捕获"
+  },
+  "pageDetected": {
+    "message": "页面检测"
+  },
+  "download": {
+    "message": "下载"
+  },
+  "downloadVideo": {
+    "message": "下载视频"
+  },
+  "downloading": {
+    "message": "下载中..."
+  },
+  "downloaded": {
+    "message": "已下载"
+  },
+  "redownload": {
+    "message": "重新下载"
+  },
+  "retry": {
+    "message": "重试"
+  },
+  "copyLink": {
+    "message": "复制链接"
+  },
+  "refreshFailed": {
+    "message": "刷新失败，请重试"
+  },
+  "currentVideoNotFound": {
+    "message": "未检测到当前视频，请稍等后重试"
+  },
+  "downloadRequestFailed": {
+    "message": "下载请求发送失败，请重试"
+  },
+  "downloadStarted": {
+    "message": "视频下载已开始"
+  },
+  "downloadComplete": {
+    "message": "视频下载完成: $FILENAME$",
+    "placeholders": {
+      "filename": {
+        "content": "$1"
+      }
+    }
+  },
+  "missingVideoUrl": {
+    "message": "缺少视频 URL"
+  },
+  "unsafeUrlProtocol": {
+    "message": "不安全的 URL 协议"
+  },
+  "invalidVideoUrl": {
+    "message": "视频 URL 格式无效: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "allDownloadMethodsFailed": {
+    "message": "所有下载方案均失败"
+  },
+  "downloadFailedWithError": {
+    "message": "下载失败: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "downloadInterrupted": {
+    "message": "下载中断"
+  },
+  "fileNamePrefix": {
+    "message": "小红书"
+  },
+  "unknownAuthor": {
+    "message": "未知作者"
+  },
+  "videoFallbackTitle": {
+    "message": "视频"
+  },
+  "unknownFileSize": {
+    "message": "未知大小"
+  }
+}

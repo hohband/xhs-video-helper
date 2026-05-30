@@ -18,6 +18,108 @@ const XhsUtils = (() => {
   /** 无水印视频 URL 标识 */
   const NO_WATERMARK_INDICATORS = ['no watermark', 'nwm', 'origin', 'source'];
 
+  /** 中文兜底文案；Chrome i18n 不可用时仍能正常显示 */
+  const FALLBACK_MESSAGES = {
+    appName: '小红书视频下载器',
+    appShortName: '小红书视频下载',
+    appDescription: '一键下载小红书笔记中的视频，支持批量下载和无水印视频提取',
+    refresh: '重新检测',
+    detectingVideos: '正在检测视频...',
+    redetectingVideos: '正在重新检测...',
+    openXhsPage: '请打开小红书页面后使用',
+    openVideoPageHint: '请打开包含视频的小红书页面',
+    unableDetectRefresh: '无法检测视频，请刷新小红书页面',
+    noVideoDetected: '未检测到视频',
+    detectedVideoCount: '已检测到 $1 个视频',
+    batchVideoCount: '共 $1 个视频',
+    statusVideoCount: '$1 个视频',
+    downloadAll: '全部下载',
+    footerText: '仅用于个人学习 · 请尊重原创内容',
+    coverAlt: '封面',
+    noWatermark: '无水印',
+    unknownTitle: '未知标题',
+    networkCapture: '网络捕获',
+    pageDetected: '页面检测',
+    download: '下载',
+    downloadVideo: '下载视频',
+    downloading: '下载中...',
+    downloaded: '已下载',
+    redownload: '重新下载',
+    retry: '重试',
+    copyLink: '复制链接',
+    refreshFailed: '刷新失败，请重试',
+    currentVideoNotFound: '未检测到当前视频，请稍等后重试',
+    downloadRequestFailed: '下载请求发送失败，请重试',
+    downloadStarted: '视频下载已开始',
+    downloadComplete: '视频下载完成: $1',
+    missingVideoUrl: '缺少视频 URL',
+    unsafeUrlProtocol: '不安全的 URL 协议',
+    invalidVideoUrl: '视频 URL 格式无效: $1',
+    allDownloadMethodsFailed: '所有下载方案均失败',
+    downloadFailedWithError: '下载失败: $1',
+    downloadInterrupted: '下载中断',
+    fileNamePrefix: '小红书',
+    unknownAuthor: '未知作者',
+    videoFallbackTitle: '视频',
+    unknownFileSize: '未知大小'
+  };
+
+  /**
+   * 获取当前 UI 语言
+   * @returns {string}
+   */
+  function getLocale() {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.i18n?.getUILanguage) {
+        return chrome.i18n.getUILanguage();
+      }
+    } catch (e) {
+      // Keep fallback below.
+    }
+    if (typeof navigator !== 'undefined' && navigator.language) return navigator.language;
+    return 'zh-CN';
+  }
+
+  /**
+   * 获取本地化文案
+   * @param {string} key
+   * @param {string|string[]} substitutions
+   * @returns {string}
+   */
+  function t(key, substitutions = []) {
+    const args = Array.isArray(substitutions) ? substitutions : [substitutions];
+    try {
+      if (typeof chrome !== 'undefined' && chrome.i18n?.getMessage) {
+        const message = chrome.i18n.getMessage(key, args);
+        if (message) return message;
+      }
+    } catch (e) {
+      // Keep fallback below.
+    }
+
+    let message = FALLBACK_MESSAGES[key] || key;
+    args.forEach((value, index) => {
+      message = message.replace(new RegExp(`\\$${index + 1}`, 'g'), String(value));
+    });
+    return message;
+  }
+
+  /**
+   * 应用 data-i18n 标记到当前文档
+   * @param {Document|HTMLElement} root
+   */
+  function localizeDocument(root = document) {
+    root.querySelectorAll('[data-i18n]').forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    root.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      el.title = t(el.dataset.i18nTitle);
+    });
+    root.querySelectorAll('[data-i18n-alt]').forEach((el) => {
+      el.alt = t(el.dataset.i18nAlt);
+    });
+  }
+
   /**
    * 判断 URL 是否为视频资源链接
    * 排除图片、CSS、JS 等静态资源，但对视频 CDN 保持宽松匹配
@@ -104,9 +206,9 @@ const XhsUtils = (() => {
    * @returns {string} 安全的文件名
    */
   function sanitizeFileName(author, title) {
-    const safeAuthor = (author || '未知作者').replace(/[\\/:*?"<>|]/g, '_').substring(0, 20);
-    const safeTitle = (title || '视频').replace(/[\\/:*?"<>|]/g, '_').substring(0, 40);
-    let name = `小红书_${safeAuthor}_${safeTitle}`;
+    const safeAuthor = (author || t('unknownAuthor')).replace(/[\\/:*?"<>|]/g, '_').substring(0, 20);
+    const safeTitle = (title || t('videoFallbackTitle')).replace(/[\\/:*?"<>|]/g, '_').substring(0, 40);
+    let name = `${t('fileNamePrefix')}_${safeAuthor}_${safeTitle}`;
     // 去掉已有的扩展名，确保最终以 .mp4 结尾
     name = name.replace(/\.(mp4|webm|m3u8|css|js|jpg|png|gif|webp)$/i, '');
     return name + '.mp4';
@@ -140,7 +242,7 @@ const XhsUtils = (() => {
    * @returns {string} 格式化后的字符串
    */
   function formatFileSize(bytes) {
-    if (!bytes || bytes <= 0) return '未知大小';
+    if (!bytes || bytes <= 0) return t('unknownFileSize');
     const units = ['B', 'KB', 'MB', 'GB'];
     let index = 0;
     let size = bytes;
@@ -418,6 +520,9 @@ const XhsUtils = (() => {
     formatFileSize,
     generateId,
     deduplicateVideos,
+    t,
+    getLocale,
+    localizeDocument,
     sendMessage,
     extractNoteId,
     isNotePage,

@@ -31,12 +31,40 @@
     batchInfo: document.getElementById('batchInfo')
   };
 
+  const icons = {
+    download14: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    download16: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    spinner14: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" class="spin-icon"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    spinner16: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="spin-icon"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    check14: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
   /**
    * 初始化 Popup
    */
   async function init() {
+    applyLocalization();
     bindEvents();
     await loadVideos();
+  }
+
+  /**
+   * 应用静态页面文案
+   */
+  function applyLocalization() {
+    document.documentElement.lang = XhsUtils.getLocale().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+    document.title = XhsUtils.t('appName');
+    XhsUtils.localizeDocument(document);
+  }
+
+  /**
+   * 渲染图标 + 文案按钮内容
+   * @param {string} icon
+   * @param {string} label
+   * @returns {string}
+   */
+  function buttonHtml(icon, label) {
+    return `${icon}<span>${escapeHtml(label)}</span>`;
   }
 
   /**
@@ -62,7 +90,7 @@
    * 加载视频列表
    */
   async function loadVideos() {
-    updateStatus('正在检测视频...');
+    updateStatus(XhsUtils.t('detectingVideos'));
     renderSkeleton();
     isLoadingSnapshot = true;
 
@@ -72,7 +100,7 @@
 
       if (!tab || !tab.url || !tab.url.includes('xiaohongshu.com')) {
         videoList = [];
-        showEmpty('请打开小红书页面后使用');
+        showEmpty(XhsUtils.t('openXhsPage'));
         hasLoadedSnapshot = true;
         return;
       }
@@ -97,7 +125,7 @@
       hasLoadedSnapshot = true;
     } catch (err) {
       console.error('[XHS下载器] 加载视频失败:', err);
-      showEmpty('无法检测视频，请刷新小红书页面');
+      showEmpty(XhsUtils.t('unableDetectRefresh'));
     } finally {
       isLoadingSnapshot = false;
     }
@@ -176,7 +204,7 @@
     videoList = XhsUtils.deduplicateVideos(videoList);
 
     if (videoList.length === 0) {
-      showEmpty('未检测到视频');
+      showEmpty(XhsUtils.t('noVideoDetected'));
       return;
     }
 
@@ -185,12 +213,12 @@
     elements.videoList.style.display = 'flex';
 
     // 更新状态
-    updateStatus(`已检测到 ${videoList.length} 个视频`);
+    updateStatus(XhsUtils.t('detectedVideoCount', [String(videoList.length)]));
 
     // 显示批量操作栏
     if (videoList.length > 1) {
       elements.batchBar.style.display = 'flex';
-      elements.batchInfo.textContent = `共 ${videoList.length} 个视频`;
+      elements.batchInfo.textContent = XhsUtils.t('batchVideoCount', [String(videoList.length)]);
     } else {
       elements.batchBar.style.display = 'none';
     }
@@ -223,7 +251,7 @@
     if (safeCover) {
       const img = document.createElement('img');
       img.src = safeCover;
-      img.alt = '封面';
+      img.alt = XhsUtils.t('coverAlt');
       img.loading = 'lazy';
       img.onerror = function () {
         coverWrapper.innerHTML = '';
@@ -234,7 +262,7 @@
         if (video.noWatermark) {
           const badge = document.createElement('span');
           badge.className = 'no-watermark-badge';
-          badge.textContent = '无水印';
+          badge.textContent = XhsUtils.t('noWatermark');
           coverWrapper.appendChild(badge);
         }
       };
@@ -249,7 +277,7 @@
     if (video.noWatermark) {
       const badge = document.createElement('span');
       badge.className = 'no-watermark-badge';
-      badge.textContent = '无水印';
+      badge.textContent = XhsUtils.t('noWatermark');
       coverWrapper.appendChild(badge);
     }
 
@@ -259,8 +287,8 @@
 
     const titleDiv = document.createElement('div');
     titleDiv.className = 'video-title';
-    titleDiv.title = video.title || '未知标题';
-    titleDiv.textContent = video.title || '未知标题';
+    titleDiv.title = video.title || XhsUtils.t('unknownTitle');
+    titleDiv.textContent = video.title || XhsUtils.t('unknownTitle');
     infoDiv.appendChild(titleDiv);
 
     const metaDiv = document.createElement('div');
@@ -273,7 +301,7 @@
     }
     const sourceSpan = document.createElement('span');
     sourceSpan.className = 'video-source';
-    sourceSpan.textContent = video.source === 'network' ? '网络捕获' : '页面检测';
+    sourceSpan.textContent = video.source === 'network' ? XhsUtils.t('networkCapture') : XhsUtils.t('pageDetected');
     metaDiv.appendChild(sourceSpan);
     infoDiv.appendChild(metaDiv);
 
@@ -286,14 +314,14 @@
     downloadBtn.dataset.action = 'download';
     if (status && status.completed) downloadBtn.disabled = true;
     downloadBtn.innerHTML = (status && status.text)
-      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${escapeHtml(status.text)}`
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>下载';
+      ? buttonHtml(icons.download14, status.text)
+      : buttonHtml(icons.download14, XhsUtils.t('download'));
     actionsDiv.appendChild(downloadBtn);
 
     const copyBtn = document.createElement('button');
     copyBtn.className = 'copy-btn';
     copyBtn.dataset.action = 'copy';
-    copyBtn.title = '复制链接';
+    copyBtn.title = XhsUtils.t('copyLink');
     copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="13" height="13" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.5"/></svg>';
     actionsDiv.appendChild(copyBtn);
 
@@ -321,16 +349,10 @@
 
     // 更新按钮状态
     btn.classList.add('downloading');
-    btn.innerHTML = `
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" class="spin-icon">
-        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-      下载中...
-    `;
+    btn.innerHTML = buttonHtml(icons.spinner14, XhsUtils.t('downloading'));
     btn.disabled = true;
 
-    downloadStatus.set(video.id, { className: 'downloading', text: '下载中...', completed: false });
+    downloadStatus.set(video.id, { className: 'downloading', text: XhsUtils.t('downloading'), completed: false });
 
     try {
       const response = await chrome.runtime.sendMessage({
@@ -351,43 +373,28 @@
       if (response && response.success) {
         btn.classList.remove('downloading');
         btn.classList.add('downloaded');
-        btn.innerHTML = `
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-            <path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          已下载
-        `;
+        btn.innerHTML = buttonHtml(icons.check14, XhsUtils.t('downloaded'));
         btn.disabled = true;
 
-        downloadStatus.set(video.id, { className: 'downloaded', text: '已下载', completed: true });
+        downloadStatus.set(video.id, { className: 'downloaded', text: XhsUtils.t('downloaded'), completed: true });
 
         // 3 秒后恢复按钮
         setTimeout(() => {
           btn.classList.remove('downloaded');
-          btn.innerHTML = `
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            重新下载
-          `;
+          btn.innerHTML = buttonHtml(icons.download14, XhsUtils.t('redownload'));
           btn.disabled = false;
-          downloadStatus.set(video.id, { className: '', text: '重新下载', completed: false });
+          downloadStatus.set(video.id, { className: '', text: XhsUtils.t('redownload'), completed: false });
         }, 3000);
       } else {
-        throw new Error(response?.error || '下载失败');
+        throw new Error(response?.error || XhsUtils.t('downloadRequestFailed'));
       }
     } catch (err) {
       console.error('[XHS下载器] 下载失败:', err);
       btn.classList.remove('downloading');
-      btn.innerHTML = `
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-          <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        重试
-      `;
+      btn.innerHTML = buttonHtml(icons.download14, XhsUtils.t('retry'));
       btn.disabled = false;
 
-      downloadStatus.set(video.id, { className: '', text: '重试', completed: false });
+      downloadStatus.set(video.id, { className: '', text: XhsUtils.t('retry'), completed: false });
     }
   }
 
@@ -425,13 +432,7 @@
     if (videoList.length === 0) return;
 
     elements.downloadAllBtn.disabled = true;
-    elements.downloadAllBtn.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="spin-icon">
-        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-      下载中...
-    `;
+    elements.downloadAllBtn.innerHTML = buttonHtml(icons.spinner16, XhsUtils.t('downloading'));
 
     // 依次下载，避免并发太多
     for (const video of videoList) {
@@ -464,12 +465,7 @@
     }
 
     elements.downloadAllBtn.disabled = false;
-    elements.downloadAllBtn.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-        <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      全部下载
-    `;
+    elements.downloadAllBtn.innerHTML = buttonHtml(icons.download16, XhsUtils.t('downloadAll'));
 
     // 重新渲染列表以更新按钮状态
     renderVideoList();
@@ -482,7 +478,7 @@
     hasLoadedSnapshot = false;
     videoList = [];
     elements.refreshBtn.classList.add('spinning');
-    updateStatus('正在重新检测...');
+    updateStatus(XhsUtils.t('redetectingVideos'));
 
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -493,11 +489,11 @@
         await new Promise((resolve) => setTimeout(resolve, 2000));
         await loadVideos();
       } else {
-        showEmpty('请打开小红书页面后使用');
+        showEmpty(XhsUtils.t('openXhsPage'));
       }
     } catch (err) {
       console.error('[XHS下载器] 刷新失败:', err);
-      showEmpty('刷新失败，请重试');
+      showEmpty(XhsUtils.t('refreshFailed'));
     } finally {
       elements.refreshBtn.classList.remove('spinning');
     }
@@ -530,7 +526,7 @@
       elements.statusText.textContent = text;
     }
     if (elements.statusCount && videoList.length > 0) {
-      elements.statusCount.textContent = `${videoList.length} 个视频`;
+      elements.statusCount.textContent = XhsUtils.t('statusVideoCount', [String(videoList.length)]);
     } else {
       elements.statusCount.textContent = '';
     }

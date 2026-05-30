@@ -1237,11 +1237,11 @@
     const downloadBtn = document.createElement('div');
     downloadBtn.className = 'xhs-download-btn';
     downloadBtn.innerHTML = `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <span>下载视频</span>
-    `;
+	      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+	        <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17h16" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+	      </svg>
+	      <span>${XhsUtils.t('downloadVideo')}</span>
+	    `;
 
     downloadBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -1265,7 +1265,7 @@
             source: latest.source || 'network'
           });
         } else {
-          showToast('未检测到当前视频，请稍等后重试');
+          showToast(XhsUtils.t('currentVideoNotFound'));
         }
       }
     });
@@ -1330,11 +1330,11 @@
       }
     }).catch((err) => {
       console.error('[XHS下载器] 发送下载请求失败:', err);
-      showToast('下载请求发送失败，请重试');
+      showToast(XhsUtils.t('downloadRequestFailed'));
     });
 
     // 显示下载提示
-    showToast('视频下载已开始');
+    showToast(XhsUtils.t('downloadStarted'));
   }
 
   /**
@@ -1345,7 +1345,7 @@
    */
   async function handleFallbackDownload(data) {
     if (!data || !data.url) {
-      throw new Error('缺少视频 URL');
+      throw new Error(XhsUtils.t('missingVideoUrl'));
     }
 
     const response = await fetch(data.url, {
@@ -1362,7 +1362,7 @@
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = data.fileName || `小红书视频_${Date.now()}.mp4`;
+    a.download = data.fileName || `${XhsUtils.t('fileNamePrefix')}_${XhsUtils.t('videoFallbackTitle')}_${Date.now()}.mp4`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1427,7 +1427,7 @@
           break;
 
         case 'DOWNLOAD_COMPLETE':
-          showToast('视频下载完成: ' + (message.data?.fileName || ''));
+          showToast(XhsUtils.t('downloadComplete', [message.data?.fileName || '']));
           sendResponse({ received: true });
           break;
 

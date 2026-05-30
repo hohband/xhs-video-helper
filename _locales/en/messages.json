@@ -1,0 +1,158 @@
+{
+  "appName": {
+    "message": "Xiaohongshu Video Downloader"
+  },
+  "appShortName": {
+    "message": "XHS Video Download"
+  },
+  "appDescription": {
+    "message": "Download videos from Xiaohongshu notes with one click, including batch downloads and watermark-free URL extraction."
+  },
+  "refresh": {
+    "message": "Detect again"
+  },
+  "detectingVideos": {
+    "message": "Detecting videos..."
+  },
+  "redetectingVideos": {
+    "message": "Detecting again..."
+  },
+  "openXhsPage": {
+    "message": "Open a Xiaohongshu page to use this extension"
+  },
+  "openVideoPageHint": {
+    "message": "Open a Xiaohongshu page that contains a video"
+  },
+  "unableDetectRefresh": {
+    "message": "Unable to detect videos. Refresh the Xiaohongshu page."
+  },
+  "noVideoDetected": {
+    "message": "No videos detected"
+  },
+  "detectedVideoCount": {
+    "message": "Detected $COUNT$ video(s)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchVideoCount": {
+    "message": "$COUNT$ video(s) total",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusVideoCount": {
+    "message": "$COUNT$ video(s)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "downloadAll": {
+    "message": "Download all"
+  },
+  "footerText": {
+    "message": "For personal learning only · Respect original creators"
+  },
+  "coverAlt": {
+    "message": "Cover"
+  },
+  "noWatermark": {
+    "message": "No watermark"
+  },
+  "unknownTitle": {
+    "message": "Untitled"
+  },
+  "networkCapture": {
+    "message": "Network"
+  },
+  "pageDetected": {
+    "message": "Page"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "downloadVideo": {
+    "message": "Download video"
+  },
+  "downloading": {
+    "message": "Downloading..."
+  },
+  "downloaded": {
+    "message": "Downloaded"
+  },
+  "redownload": {
+    "message": "Download again"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "copyLink": {
+    "message": "Copy link"
+  },
+  "refreshFailed": {
+    "message": "Refresh failed. Try again."
+  },
+  "currentVideoNotFound": {
+    "message": "Current video not detected yet. Try again in a moment."
+  },
+  "downloadRequestFailed": {
+    "message": "Could not send the download request. Try again."
+  },
+  "downloadStarted": {
+    "message": "Video download started"
+  },
+  "downloadComplete": {
+    "message": "Video download complete: $FILENAME$",
+    "placeholders": {
+      "filename": {
+        "content": "$1"
+      }
+    }
+  },
+  "missingVideoUrl": {
+    "message": "Missing video URL"
+  },
+  "unsafeUrlProtocol": {
+    "message": "Unsafe URL protocol"
+  },
+  "invalidVideoUrl": {
+    "message": "Invalid video URL: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "allDownloadMethodsFailed": {
+    "message": "All download methods failed"
+  },
+  "downloadFailedWithError": {
+    "message": "Download failed: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "downloadInterrupted": {
+    "message": "Download interrupted"
+  },
+  "fileNamePrefix": {
+    "message": "Xiaohongshu"
+  },
+  "unknownAuthor": {
+    "message": "Unknown author"
+  },
+  "videoFallbackTitle": {
+    "message": "Video"
+  },
+  "unknownFileSize": {
+    "message": "Unknown size"
+  }
+}
