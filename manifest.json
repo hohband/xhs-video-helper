@@ -14,7 +14,11 @@
     "*://xiaohongshu.com/*",
     "*://*.xiaohongshu.com/*",
     "*://*.xhscdn.com/*",
-    "*://*.sns-video.com/*"
+    "*://*.sns-video.com/*",
+    "*://*.douyinvod.com/*",
+    "*://*.bytecdn.cn/*",
+    "*://*.pstatp.com/*",
+    "*://*.toutiaovod.com/*"
   ],
   "background": {
     "service_worker": "background/background.js"
@@ -23,7 +27,9 @@
     {
       "matches": [
         "*://xiaohongshu.com/*",
-        "*://*.xiaohongshu.com/*"
+        "*://*.xiaohongshu.com/*",
+        "*://douyin.com/*",
+        "*://*.douyin.com/*"
       ],
       "js": ["content/page-interceptor.js"],
       "run_at": "document_start",
@@ -32,7 +38,9 @@
     {
       "matches": [
         "*://xiaohongshu.com/*",
-        "*://*.xiaohongshu.com/*"
+        "*://*.xiaohongshu.com/*",
+        "*://douyin.com/*",
+        "*://*.douyin.com/*"
       ],
       "js": ["utils/utils.js", "content/content.js"],
       "css": ["content/content.css"],
@@ -58,7 +66,9 @@
       "resources": ["icons/*", "content/page-interceptor.js"],
       "matches": [
         "*://xiaohongshu.com/*",
-        "*://*.xiaohongshu.com/*"
+        "*://*.xiaohongshu.com/*",
+        "*://douyin.com/*",
+        "*://*.douyin.com/*"
       ]
     }
   ]

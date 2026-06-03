@@ -98,7 +98,7 @@
       // 获取当前活动标签页
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
-      if (!tab || !tab.url || !tab.url.includes('xiaohongshu.com')) {
+      if (!tab || !tab.url || (!tab.url.includes('xiaohongshu.com') && !tab.url.includes('douyin.com'))) {
         videoList = [];
         showEmpty(XhsUtils.t('openXhsPage'));
         hasLoadedSnapshot = true;
@@ -124,7 +124,7 @@
       renderVideoList();
       hasLoadedSnapshot = true;
     } catch (err) {
-      console.error('[XHS下载器] 加载视频失败:', err);
+      console.error('[短视频下载器] 加载视频失败:', err);
       showEmpty(XhsUtils.t('unableDetectRefresh'));
     } finally {
       isLoadingSnapshot = false;
@@ -389,7 +389,7 @@
         throw new Error(response?.error || XhsUtils.t('downloadRequestFailed'));
       }
     } catch (err) {
-      console.error('[XHS下载器] 下载失败:', err);
+      console.error('[短视频下载器] 下载失败:', err);
       btn.classList.remove('downloading');
       btn.innerHTML = buttonHtml(icons.download14, XhsUtils.t('retry'));
       btn.disabled = false;
@@ -421,7 +421,7 @@
         btn.style.borderColor = '';
       }, 1500);
     } catch (err) {
-      console.error('[XHS下载器] 复制失败:', err);
+      console.error('[短视频下载器] 复制失败:', err);
     }
   }
 
@@ -460,7 +460,7 @@
         // 间隔 500ms，避免下载队列拥堵
         await new Promise((resolve) => setTimeout(resolve, 500));
       } catch (err) {
-        console.error('[XHS下载器] 批量下载中某项失败:', err);
+        console.error('[短视频下载器] 批量下载中某项失败:', err);
       }
     }
 
@@ -483,7 +483,7 @@
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
-      if (tab && tab.url && tab.url.includes('xiaohongshu.com')) {
+      if (tab && tab.url && (tab.url.includes('xiaohongshu.com') || tab.url.includes('douyin.com'))) {
         await chrome.tabs.sendMessage(tab.id, { type: 'REDETECT' });
         // 等待一会儿让 Content Script 重新检测
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -492,7 +492,7 @@
         showEmpty(XhsUtils.t('openXhsPage'));
       }
     } catch (err) {
-      console.error('[XHS下载器] 刷新失败:', err);
+      console.error('[短视频下载器] 刷新失败:', err);
       showEmpty(XhsUtils.t('refreshFailed'));
     } finally {
       elements.refreshBtn.classList.remove('spinning');

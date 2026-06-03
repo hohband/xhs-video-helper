@@ -41,12 +41,12 @@ function initBackground() {
   // 监听下载状态变化
   setupDownloadListener();
 
-  console.log('[XHS下载器] Background Service Worker 已启动');
+  console.log('[短视频下载器] Background Service Worker 已启动');
 }
 
 /**
  * 设置 webRequest 监听器
- * 拦截小红书视频请求，捕获视频真实 URL
+ * 拦截小红书/抖音视频请求，捕获视频真实 URL
  */
 function setupWebRequestListener() {
   // 监听视频请求的 Response Headers
@@ -54,7 +54,7 @@ function setupWebRequestListener() {
     (details) => {
       const url = details.url;
       if (isVideoRequest(url, details)) {
-        console.log('[XHS下载器] webRequest 捕获视频请求:', url);
+        console.log('[短视频下载器] webRequest 捕获视频请求:', url);
         videoUrlCache.set(url, {
           url: url,
           tabId: details.tabId,
@@ -66,7 +66,10 @@ function setupWebRequestListener() {
         cleanupCache();
       }
     },
-    { urls: ['*://*.xhscdn.com/*', '*://*.sns-video.com/*'] }
+    { urls: [
+      '*://*.xhscdn.com/*', '*://*.sns-video.com/*',
+      '*://*.douyinvod.com/*', '*://*.bytecdn.cn/*', '*://*.toutiaovod.com/*'
+    ] }
   );
 
   // 监听请求完成，记录 video 类型请求
@@ -85,7 +88,10 @@ function setupWebRequestListener() {
         }
       }
     },
-    { urls: ['*://*.xhscdn.com/*', '*://*.sns-video.com/*', '*://*.xiaohongshu.com/*'] }
+    { urls: [
+      '*://*.xhscdn.com/*', '*://*.sns-video.com/*', '*://*.xiaohongshu.com/*',
+      '*://*.douyinvod.com/*', '*://*.bytecdn.cn/*', '*://*.toutiaovod.com/*', '*://*.douyin.com/*'
+    ] }
   );
 }
 
@@ -130,6 +136,10 @@ function isVideoUrlByPath(url) {
   if (lower.includes('sns-video')) return true;
   if (isLikelyXhsVideoCdnUrl(lower, pathPart, urlObj)) return true;
 
+  // 抖音视频 CDN
+  if (lower.includes('douyinvod.com') || lower.includes('toutiaovod.com')) return true;
+  if (isLikelyDouyinVideoCdnUrl(lower, pathPart)) return true;
+
   return false;
 }
 
@@ -149,6 +159,20 @@ function isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj) {
   const staticPath = /\/(fe-platform|formula-static|public\/resource|web-static)\b/.test(pathPart);
 
   return !staticPath && (videoHost || videoPath);
+}
+
+/**
+ * 判断抖音 CDN 链接是否为视频资源
+ * @param {string} lowerUrl
+ * @param {string} pathPart
+ * @returns {boolean}
+ */
+function isLikelyDouyinVideoCdnUrl(lowerUrl, pathPart) {
+  if (lowerUrl.includes('douyinvod') || lowerUrl.includes('toutiaovod')) return true;
+  if (!lowerUrl.includes('bytecdn') && !lowerUrl.includes('pstatp')) return false;
+  const videoPath = /\/(video|vod|play|media|aweme)\b/.test(pathPart);
+  const staticPath = /\.(jpg|jpeg|png|gif|webp|css|js|woff|woff2|ttf)$/i.test(pathPart);
+  return !staticPath && videoPath;
 }
 
 /**
@@ -272,11 +296,11 @@ async function handleDownload(data, tab) {
       startTime: Date.now()
     });
 
-    console.log('[XHS下载器] 下载已开始:', fileName, 'ID:', downloadId);
+    console.log('[短视频下载器] 下载已开始:', fileName, 'ID:', downloadId);
 
     return { success: true, downloadId: downloadId };
   } catch (err) {
-    console.error('[XHS下载器] 下载失败:', err);
+    console.error('[短视频下载器] 下载失败:', err);
 
     // 如果直接下载失败，尝试使用 fetch + blob 方式
     return await handleDownloadFallback(data, tab);
@@ -293,7 +317,7 @@ async function handleDownload(data, tab) {
  */
 async function handleDownloadFallback(data, tab) {
   try {
-    console.log('[XHS下载器] 尝试备用下载方案...');
+    console.log('[短视频下载器] 尝试备用下载方案...');
 
     // 方案1：通过 offscreen document 或直接用 chrome.downloads 重试
     // 某些情况下 chrome.downloads.download 失败是因为临时网络问题，重试一次
@@ -320,7 +344,7 @@ async function handleDownloadFallback(data, tab) {
       return { success: true, downloadId: downloadId };
     } catch (retryErr) {
       // 重试也失败，尝试通过 content script 下载
-      console.warn('[XHS下载器] 直接重试下载也失败，尝试通过页面下载:', retryErr);
+      console.warn('[短视频下载器] 直接重试下载也失败，尝试通过页面下载:', retryErr);
     }
 
     // 方案2：通过 content script 在页面上下文中 fetch 并触发下载
@@ -334,13 +358,13 @@ async function handleDownloadFallback(data, tab) {
           return { success: true, downloadId: null, fallbackMethod: 'content-script' };
         }
       } catch (msgErr) {
-        console.warn('[XHS下载器] 通过页面下载也失败:', msgErr);
+        console.warn('[短视频下载器] 通过页面下载也失败:', msgErr);
       }
     }
 
     throw new Error(t('allDownloadMethodsFailed'));
   } catch (err) {
-    console.error('[XHS下载器] 备用下载方案也失败:', err);
+    console.error('[短视频下载器] 备用下载方案也失败:', err);
     throw new Error(t('downloadFailedWithError', [err.message]));
   }
 }
@@ -358,13 +382,13 @@ function setupDownloadListener() {
 
       if (delta.state.current === 'complete') {
         tracker.endTime = Date.now();
-        console.log('[XHS下载器] 下载完成:', tracker.fileName);
+        console.log('[短视频下载器] 下载完成:', tracker.fileName);
 
         // 通知 Content Script
         notifyDownloadComplete(tracker);
       } else if (delta.state.current === 'interrupted') {
         tracker.error = delta.error?.current || t('downloadInterrupted');
-        console.warn('[XHS下载器] 下载中断:', tracker.fileName, tracker.error);
+        console.warn('[短视频下载器] 下载中断:', tracker.fileName, tracker.error);
       }
     }
 
@@ -384,7 +408,7 @@ function setupDownloadListener() {
 function notifyDownloadComplete(tracker) {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     for (const tab of tabs) {
-      if (tab.url && tab.url.includes('xiaohongshu.com')) {
+      if (tab.url && (tab.url.includes('xiaohongshu.com') || tab.url.includes('douyin.com'))) {
         chrome.tabs.sendMessage(tab.id, {
           type: 'DOWNLOAD_COMPLETE',
           data: {

@@ -1,6 +1,6 @@
 /**
  * Content Script - 视频检测与提取
- * 注入小红书页面，自动检测视频元素，提取下载链接，注入下载按钮
+ * 注入小红书/抖音页面，自动检测视频元素，提取下载链接，注入下载按钮
  */
 
 (() => {
@@ -39,7 +39,7 @@
   function init() {
     currentPageUrl = window.location.href;
     currentPageStartedAt = performance.now();
-    console.log('[XHS下载器] Content Script 已加载');
+    console.log('[短视频下载器] Content Script 已加载');
 
     // 注入网络请求拦截
     injectNetworkInterceptor();
@@ -94,14 +94,14 @@
           if (isPerformanceVideoEntry(entry)) {
             const url = entry.name;
             if (upsertCapturedVideo({ url }, 'performance')) {
-              console.log('[XHS下载器] Performance API 捕获视频 URL:', url);
+              console.log('[短视频下载器] Performance API 捕获视频 URL:', url);
             }
           }
         }
       });
       observer.observe({ entryTypes: ['resource'] });
     } catch (e) {
-      console.warn('[XHS下载器] PerformanceObserver 不可用:', e);
+      console.warn('[短视频下载器] PerformanceObserver 不可用:', e);
     }
 
     // 方案 C：拦截 XHR 响应，解析 API 中的视频数据
@@ -170,7 +170,7 @@
 
       for (const vInfo of videos) {
         if (upsertCapturedVideo(vInfo, 'page-api', { apiUrl: message.apiUrl || '' })) {
-          console.log('[XHS下载器] 页面请求中提取视频 URL:', vInfo.url);
+          console.log('[短视频下载器] 页面请求中提取视频 URL:', vInfo.url);
           hasNewVideo = true;
         }
       }
@@ -239,8 +239,9 @@
       this.addEventListener('load', function () {
         try {
           const url = this._xhsUrl || '';
-          // 检测小红书 API 响应中的视频数据
-          if (url.includes('xhscdn') || url.includes('sns-video') || url.includes('note/') || url.includes('feed')) {
+          // 检测小红书/抖音 API 响应中的视频数据
+          if (url.includes('xhscdn') || url.includes('sns-video') || url.includes('note/') || url.includes('feed') ||
+              url.includes('aweme/') || url.includes('douyinvod') || url.includes('bytecdn')) {
             const contentType = this.getResponseHeader('content-type') || '';
             if (contentType.includes('application/json')) {
               const responseText = this.responseText;
@@ -266,7 +267,8 @@
       const response = await originalFetch.apply(this, args);
       try {
         const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-        if (url.includes('note/') || url.includes('feed') || url.includes('homefeed')) {
+        if (url.includes('note/') || url.includes('feed') || url.includes('homefeed') ||
+            url.includes('aweme/') || url.includes('douyinvod') || url.includes('bytecdn')) {
           const cloned = response.clone();
           cloned.text().then((text) => {
             extractVideoUrlsFromApiResponse(text, url);
@@ -290,7 +292,7 @@
       const videoUrls = findVideoUrlsInObject(data);
       for (const vInfo of videoUrls) {
         if (upsertCapturedVideo(vInfo, 'api', { apiUrl })) {
-          console.log('[XHS下载器] API 响应中提取视频 URL:', vInfo.url);
+          console.log('[短视频下载器] API 响应中提取视频 URL:', vInfo.url);
         }
       }
     } catch (e) {
@@ -330,14 +332,17 @@
 
     if (typeof obj === 'object') {
       const nextContext = extractVideoContext(obj, context);
-      // 检查常见的小红书视频数据结构字段
+      // 检查常见的小红书/抖音视频数据结构字段
       const videoKeys = ['url', 'stream_url', 'streamUrl', 'master_url',
                          'masterUrl', 'backup_urls', 'backupUrls',
                          'video_url', 'videoUrl', 'media_url', 'mediaUrl',
                          'mp4_url', 'h264_url', 'h265_url', 'play_url',
                          'download_url', 'main_url', 'url_default', 'url_list',
                          'origin_video_key', 'consumer', 'origin_video',
-                         'no_watermark'];
+                         'no_watermark',
+                         // 抖音字段
+                         'play_addr', 'download_addr', 'bit_rate',
+                         'play_api', 'download_suffix_logo_addr'];
 
       for (const key of videoKeys) {
         if (obj[key]) {
@@ -404,7 +409,10 @@
       obj.display_title,
       obj.displayTitle,
       obj.title,
-      obj.desc
+      obj.desc,
+      // 抖音字段
+      obj.aweme_detail?.desc,
+      obj.aweme?.desc
     );
     const author = firstNonEmpty(
       obj.user?.nickname,
@@ -414,7 +422,10 @@
       obj.author?.name,
       obj.note_card?.user?.nickname,
       obj.note_card?.user?.nick_name,
-      obj.noteCard?.user?.nickname
+      obj.noteCard?.user?.nickname,
+      // 抖音字段
+      obj.aweme?.author?.nickname,
+      obj.aweme_detail?.author?.nickname
     );
     const cover = firstVideoCover(obj);
     const hasCardScope = Boolean(
@@ -424,6 +435,8 @@
       obj.video ||
       obj.video_info ||
       obj.videoInfo ||
+      obj.aweme ||
+      obj.aweme_detail ||
       (title && cover)
     );
 
@@ -438,7 +451,7 @@
   }
 
   /**
-   * 只接受小红书明确笔记字段，不使用裸 id，避免把列表/容器 id 当作 noteId。
+   * 只接受小红书明确笔记字段或抖音 aweme_id，不使用裸 id，避免把列表/容器 id 当作 noteId。
    * @param {object} obj
    * @returns {string}
    */
@@ -451,7 +464,11 @@
       obj.noteCard?.note_id,
       obj.noteCard?.noteId,
       obj.note?.note_id,
-      obj.note?.noteId
+      obj.note?.noteId,
+      // 抖音字段
+      obj.aweme_id,
+      obj.aweme?.aweme_id,
+      obj.aweme_detail?.aweme_id
     );
   }
 
@@ -469,7 +486,7 @@
   }
 
   /**
-   * 从常见小红书字段中获取封面图
+   * 从常见小红书/抖音字段中获取封面图
    * @param {object} obj
    * @returns {string}
    */
@@ -488,7 +505,12 @@
       obj.video?.cover,
       obj.video?.cover?.url,
       obj.video_info?.cover,
-      obj.videoInfo?.cover
+      obj.videoInfo?.cover,
+      // 抖音字段
+      obj.aweme?.video?.cover?.url_list?.[0],
+      obj.aweme?.video?.origin_cover?.url_list?.[0],
+      obj.aweme_detail?.video?.cover?.url_list?.[0],
+      obj.aweme_detail?.video?.origin_cover?.url_list?.[0]
     ];
 
     const imageLists = [obj.image_list, obj.imageList, obj.images, obj.note_card?.image_list, obj.noteCard?.imageList];
@@ -889,8 +911,41 @@
   }
 
   /**
+   * 在 RENDER_DATA 中递归查找抖音 aweme_detail 对象
+   * @param {object} obj - 待搜索对象
+   * @param {string} targetId - 目标 aweme_id（可选）
+   * @param {number} depth - 递归深度
+   * @returns {object|null}
+   */
+  function findDouyinDetail(obj, targetId, depth = 0) {
+    if (depth > 8 || !obj || typeof obj !== 'object') return null;
+
+    if (obj.aweme_detail && typeof obj.aweme_detail === 'object') {
+      if (!targetId || obj.aweme_detail.aweme_id === targetId) {
+        return obj.aweme_detail;
+      }
+    }
+
+    if (Array.isArray(obj)) {
+      for (const item of obj) {
+        const found = findDouyinDetail(item, targetId, depth + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    for (const value of Object.values(obj)) {
+      if (value && typeof value === 'object') {
+        const found = findDouyinDetail(value, targetId, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  /**
    * 从页面 DOM 提取当前笔记的视频相关信息
-   * 适配小红书新版页面（CSS-in-JS 随机类名）
+   * 适配小红书新版页面（CSS-in-JS 随机类名）和抖音页面
    * @returns {object} 页面视频信息
    */
   function extractPageVideoInfo() {
@@ -928,6 +983,29 @@
       }
     } catch (e) { /* 静默处理 */ }
 
+    // ========== 策略 1b: 从 RENDER_DATA 获取（抖音）==========
+    try {
+      const renderDataEl = document.getElementById('RENDER_DATA');
+      if (renderDataEl && renderDataEl.textContent) {
+        const decoded = decodeURIComponent(renderDataEl.textContent);
+        const renderData = JSON.parse(decoded);
+        const douyinDetail = findDouyinDetail(renderData, info.noteId);
+        if (douyinDetail) {
+          info.title = info.title || douyinDetail.desc || '';
+          info.author = info.author || douyinDetail.author?.nickname || '';
+          info.cover = info.cover ||
+            douyinDetail.video?.cover?.url_list?.[0] ||
+            douyinDetail.video?.origin_cover?.url_list?.[0] || '';
+          if (!info.noteId && douyinDetail.aweme_id) {
+            info.noteId = douyinDetail.aweme_id;
+            info.noteIdTrusted = true;
+            info.noteIdSource = 'render-data';
+          }
+          if (info.title || info.author) return info;
+        }
+      }
+    } catch (e) { /* 静默处理 */ }
+
     // ========== 策略 2: 从 JSON-LD 结构化数据获取 ==========
     try {
       const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
@@ -960,6 +1038,23 @@
     } catch (e) { /* 静默处理 */ }
 
     // ========== 策略 4: 基于标签层级和文本内容的选择器 ==========
+
+    // 策略 4-抖音: 使用 data-e2e 属性选择器
+    if (XhsUtils.isDouyinVideoPage && XhsUtils.isDouyinVideoPage(window.location.href)) {
+      try {
+        const dyTitle = document.querySelector('[data-e2e="video-desc"]');
+        if (dyTitle && !info.title) {
+          const text = dyTitle.textContent?.trim() || '';
+          if (text && !isNoiseText(text)) info.title = text;
+        }
+        const dyAuthor = document.querySelector('[data-e2e="user-info"] a, [data-e2e="browse-username"]');
+        if (dyAuthor && !info.author) {
+          const text = dyAuthor.textContent?.trim() || '';
+          if (text && text.length <= 30 && !isNoiseText(text)) info.author = text;
+        }
+        if (info.title || info.author) return info;
+      } catch (e) { /* 静默处理 */ }
+    }
 
     try {
       const noteAuthorLink = Array.from(document.querySelectorAll('a[href*="/user/profile/"]'))
@@ -1150,7 +1245,7 @@
   function handleNavigation() {
     const newUrl = window.location.href;
     if (newUrl !== currentPageUrl) {
-      console.log('[XHS下载器] 检测到页面导航:', currentPageUrl, '->', newUrl);
+      console.log('[短视频下载器] 检测到页面导航:', currentPageUrl, '->', newUrl);
       currentPageUrl = newUrl;
       currentPageStartedAt = performance.now();
       // 重置状态：必须清空网络捕获缓存，否则上一篇笔记的视频会串到当前页
@@ -1329,7 +1424,7 @@
         }
       }
     }).catch((err) => {
-      console.error('[XHS下载器] 发送下载请求失败:', err);
+      console.error('[短视频下载器] 发送下载请求失败:', err);
       showToast(XhsUtils.t('downloadRequestFailed'));
     });
 

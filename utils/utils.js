@@ -15,20 +15,23 @@ const XhsUtils = (() => {
   /** 小红书视频 URL 常见域名关键词（向后兼容） */
   const VIDEO_URL_KEYWORDS = ['sns-video', 'xhscdn'];
 
+  /** 抖音视频 CDN 域名关键词 */
+  const DOUYIN_CDN_KEYWORDS = ['douyinvod', 'bytecdn.cn', 'pstatp.com', 'toutiaovod'];
+
   /** 无水印视频 URL 标识 */
   const NO_WATERMARK_INDICATORS = ['no watermark', 'nwm', 'origin', 'source'];
 
   /** 中文兜底文案；Chrome i18n 不可用时仍能正常显示 */
   const FALLBACK_MESSAGES = {
-    appName: '小红书视频下载器',
-    appShortName: '小红书视频下载',
-    appDescription: '一键下载小红书笔记中的视频，支持批量下载和无水印视频提取',
+    appName: '短视频下载器',
+    appShortName: '短视频下载',
+    appDescription: '一键下载小红书和抖音中的视频，支持批量下载和无水印视频提取',
     refresh: '重新检测',
     detectingVideos: '正在检测视频...',
     redetectingVideos: '正在重新检测...',
-    openXhsPage: '请打开小红书页面后使用',
-    openVideoPageHint: '请打开包含视频的小红书页面',
-    unableDetectRefresh: '无法检测视频，请刷新小红书页面',
+    openXhsPage: '请打开小红书或抖音页面后使用',
+    openVideoPageHint: '请打开包含视频的小红书或抖音页面',
+    unableDetectRefresh: '无法检测视频，请刷新页面',
     noVideoDetected: '未检测到视频',
     detectedVideoCount: '已检测到 $1 个视频',
     batchVideoCount: '共 $1 个视频',
@@ -58,7 +61,7 @@ const XhsUtils = (() => {
     allDownloadMethodsFailed: '所有下载方案均失败',
     downloadFailedWithError: '下载失败: $1',
     downloadInterrupted: '下载中断',
-    fileNamePrefix: '小红书',
+    fileNamePrefix: '短视频',
     unknownAuthor: '未知作者',
     videoFallbackTitle: '视频',
     unknownFileSize: '未知大小'
@@ -152,6 +155,14 @@ const XhsUtils = (() => {
     if (lowerUrl.includes('sns-video')) return true;
     if (isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj)) return true;
 
+    // 抖音视频 CDN
+    for (const keyword of DOUYIN_CDN_KEYWORDS) {
+      if (lowerUrl.includes(keyword)) {
+        if (keyword === 'douyinvod' || keyword === 'toutiaovod') return true;
+        if (isLikelyDouyinVideoCdnUrl(lowerUrl, pathPart, urlObj)) return true;
+      }
+    }
+
     return false;
   }
 
@@ -174,6 +185,22 @@ const XhsUtils = (() => {
   }
 
   /**
+   * 判断抖音 CDN 链接是否为视频资源
+   * @param {string} lowerUrl
+   * @param {string} pathPart
+   * @param {URL|null} urlObj
+   * @returns {boolean}
+   */
+  function isLikelyDouyinVideoCdnUrl(lowerUrl, pathPart, urlObj) {
+    const hasDouyinCdn = DOUYIN_CDN_KEYWORDS.some(kw => lowerUrl.includes(kw));
+    if (!hasDouyinCdn) return false;
+    if (lowerUrl.includes('douyinvod') || lowerUrl.includes('toutiaovod')) return true;
+    const videoPath = /\/(video|vod|play|media|aweme)\b/.test(pathPart);
+    const staticPath = /\.(jpg|jpeg|png|gif|webp|css|js|woff|woff2|ttf)$/i.test(pathPart);
+    return !staticPath && videoPath;
+  }
+
+  /**
    * 从 URL 中去除水印参数，尝试获取无水印版本
    * @param {string} url - 原始视频 URL
    * @returns {string} 处理后的 URL
@@ -184,14 +211,18 @@ const XhsUtils = (() => {
       const normalizedUrl = url.startsWith('//') ? `https:${url}` : url;
       const baseUrl = typeof location !== 'undefined' ? location.href : undefined;
       const urlObj = new URL(normalizedUrl, baseUrl);
-      // 移除常见水印相关参数
+      // 移除常见水印相关参数（小红书 + 抖音）
       urlObj.searchParams.delete('watermark');
       urlObj.searchParams.delete('wm');
       urlObj.searchParams.delete('watermark_type');
+      urlObj.searchParams.delete('ratio');
+      urlObj.searchParams.delete('abtest');
+      urlObj.searchParams.delete('policy');
       // 尝试替换路径中的水印标识
       let pathname = urlObj.pathname;
       pathname = pathname.replace(/\/wm\//i, '/');
       pathname = pathname.replace(/_wm/i, '');
+      pathname = pathname.replace(/\/watermark\//i, '/');
       urlObj.pathname = pathname;
       return urlObj.toString();
     } catch (e) {
@@ -330,7 +361,8 @@ const XhsUtils = (() => {
     const noteId = getStableText(video.noteId);
     if (!noteId || video.noteIdTrusted === false || video.noteIdSource === 'generic-id') return '';
     if (video.noteIdTrusted === true) return noteId;
-    return /^[a-f0-9]{16,32}$/i.test(noteId) ? noteId : '';
+    // 小红书 hex ID (16-32 chars) 或 抖音 numeric ID (15-20 digits)
+    return /^[a-f0-9]{16,32}$/i.test(noteId) || /^\d{15,20}$/.test(noteId) ? noteId : '';
   }
 
   /**
@@ -477,12 +509,14 @@ const XhsUtils = (() => {
   }
 
   /**
-   * 解析小红书笔记页面中的笔记 ID
+   * 解析小红书/抖音页面中的笔记/视频 ID
    * @param {string} url - 页面 URL
-   * @returns {string|null} 笔记 ID
+   * @returns {string|null} ID
    */
   function extractNoteId(url) {
     if (!url) return null;
+    const douyinMatch = url.match(/douyin\.com\/video\/(\d+)/i);
+    if (douyinMatch) return douyinMatch[1];
     const match = url.match(/xiaohongshu\.com\/explore\/([a-f0-9]+)/i) ||
                   url.match(/xiaohongshu\.com\/discovery\/item\/([a-f0-9]+)/i) ||
                   url.match(/xiaohongshu\.com\/search_result\/.*notes=([a-f0-9]+)/i);
@@ -490,14 +524,15 @@ const XhsUtils = (() => {
   }
 
   /**
-   * 判断当前页面是否为小红书笔记详情页
+   * 判断当前页面是否为小红书笔记详情页或抖音视频详情页
    * @param {string} url - 页面 URL
    * @returns {boolean}
    */
   function isNotePage(url) {
     if (!url) return false;
     return /xiaohongshu\.com\/explore\//i.test(url) ||
-           /xiaohongshu\.com\/discovery\/item\//i.test(url);
+           /xiaohongshu\.com\/discovery\/item\//i.test(url) ||
+           /douyin\.com\/video\/\d+/i.test(url);
   }
 
   /**
@@ -507,7 +542,30 @@ const XhsUtils = (() => {
    */
   function isFeedPage(url) {
     if (!url) return false;
-    return /xiaohongshu\.com\/(explore|search_result|user\/profile)/i.test(url);
+    return /xiaohongshu\.com\/(explore|search_result|user\/profile)/i.test(url) ||
+           /douyin\.com/i.test(url);
+  }
+
+  /**
+   * 判断当前页面是否为抖音视频详情页
+   * @param {string} url - 页面 URL
+   * @returns {boolean}
+   */
+  function isDouyinVideoPage(url) {
+    if (!url) return false;
+    return /douyin\.com\/video\/\d+/i.test(url);
+  }
+
+  /**
+   * 检测 URL 对应的平台
+   * @param {string} url - 页面 URL
+   * @returns {'xhs'|'douyin'|'unknown'}
+   */
+  function detectPlatform(url) {
+    if (!url) return 'unknown';
+    if (url.includes('xiaohongshu.com')) return 'xhs';
+    if (url.includes('douyin.com')) return 'douyin';
+    return 'unknown';
   }
 
   // 导出模块
@@ -527,9 +585,13 @@ const XhsUtils = (() => {
     extractNoteId,
     isNotePage,
     isFeedPage,
+    isDouyinVideoPage,
+    detectPlatform,
     VIDEO_URL_KEYWORDS,
+    DOUYIN_CDN_KEYWORDS,
     NO_WATERMARK_INDICATORS,
-    isLikelyXhsVideoCdnUrl
+    isLikelyXhsVideoCdnUrl,
+    isLikelyDouyinVideoCdnUrl
   };
 })();
 

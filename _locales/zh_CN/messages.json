@@ -1,12 +1,12 @@
 {
   "appName": {
-    "message": "小红书视频下载器"
+    "message": "短视频下载器"
   },
   "appShortName": {
-    "message": "小红书视频下载"
+    "message": "短视频下载"
   },
   "appDescription": {
-    "message": "一键下载小红书笔记中的视频，支持批量下载和无水印视频提取"
+    "message": "一键下载小红书和抖音中的视频，支持批量下载和无水印视频提取"
   },
   "refresh": {
     "message": "重新检测"
@@ -18,13 +18,13 @@
     "message": "正在重新检测..."
   },
   "openXhsPage": {
-    "message": "请打开小红书页面后使用"
+    "message": "请打开小红书或抖音页面后使用"
   },
   "openVideoPageHint": {
-    "message": "请打开包含视频的小红书页面"
+    "message": "请打开包含视频的小红书或抖音页面"
   },
   "unableDetectRefresh": {
-    "message": "无法检测视频，请刷新小红书页面"
+    "message": "无法检测视频，请刷新页面"
   },
   "noVideoDetected": {
     "message": "未检测到视频"
@@ -144,7 +144,7 @@
     "message": "下载中断"
   },
   "fileNamePrefix": {
-    "message": "小红书"
+    "message": "短视频"
   },
   "unknownAuthor": {
     "message": "未知作者"

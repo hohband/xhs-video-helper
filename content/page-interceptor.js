@@ -1,6 +1,6 @@
 /**
  * Page World Interceptor
- * Runs in the page context so it can observe requests made by Xiaohongshu's own scripts.
+ * Runs in the page context so it can observe requests made by Xiaohongshu/Douyin's own scripts.
  */
 (() => {
   'use strict';
@@ -34,6 +34,15 @@
     if (lowerUrl.includes('sns-video')) return true;
     if (isLikelyXhsVideoCdnUrl(lowerUrl, pathPart, urlObj)) return true;
 
+    // 抖音视频 CDN
+    const DOUYIN_CDN = ['douyinvod', 'bytecdn.cn', 'pstatp.com', 'toutiaovod'];
+    for (const kw of DOUYIN_CDN) {
+      if (lowerUrl.includes(kw)) {
+        if (kw === 'douyinvod' || kw === 'toutiaovod') return true;
+        if (isLikelyDouyinVideoCdnUrl(lowerUrl, pathPart)) return true;
+      }
+    }
+
     return false;
   }
 
@@ -48,6 +57,13 @@
     return !staticPath && (videoHost || videoPath);
   }
 
+  function isLikelyDouyinVideoCdnUrl(lowerUrl, pathPart) {
+    if (lowerUrl.includes('douyinvod') || lowerUrl.includes('toutiaovod')) return true;
+    const videoPath = /\/(video|vod|play|media|aweme)\b/.test(pathPart);
+    const staticPath = /\.(jpg|jpeg|png|gif|webp|css|js|woff|woff2|ttf)$/i.test(pathPart);
+    return !staticPath && videoPath;
+  }
+
   function tryRemoveWatermark(url) {
     if (!url) return url;
     try {
@@ -55,9 +71,13 @@
       urlObj.searchParams.delete('watermark');
       urlObj.searchParams.delete('wm');
       urlObj.searchParams.delete('watermark_type');
+      urlObj.searchParams.delete('ratio');
+      urlObj.searchParams.delete('abtest');
+      urlObj.searchParams.delete('policy');
       let pathname = urlObj.pathname;
       pathname = pathname.replace(/\/wm\//i, '/');
       pathname = pathname.replace(/_wm/i, '');
+      pathname = pathname.replace(/\/watermark\//i, '/');
       urlObj.pathname = pathname;
       return urlObj.toString();
     } catch (e) {
@@ -114,7 +134,13 @@
         'origin_video_key',
         'consumer',
         'origin_video',
-        'no_watermark'
+        'no_watermark',
+        // 抖音特有字段
+        'play_addr',
+        'download_addr',
+        'bit_rate',
+        'play_api',
+        'download_suffix_logo_addr'
       ];
 
       for (const key of videoKeys) {
@@ -176,7 +202,9 @@
       obj.display_title,
       obj.displayTitle,
       obj.title,
-      obj.desc
+      obj.desc,
+      obj.aweme_detail?.desc,
+      obj.aweme?.desc
     );
     const author = firstNonEmpty(
       obj.user?.nickname,
@@ -186,7 +214,9 @@
       obj.author?.name,
       obj.note_card?.user?.nickname,
       obj.note_card?.user?.nick_name,
-      obj.noteCard?.user?.nickname
+      obj.noteCard?.user?.nickname,
+      obj.aweme_detail?.author?.nickname,
+      obj.aweme?.author?.nickname
     );
     const cover = firstVideoCover(obj);
     const hasCardScope = Boolean(
@@ -196,6 +226,8 @@
       obj.video ||
       obj.video_info ||
       obj.videoInfo ||
+      obj.aweme_detail ||
+      obj.aweme ||
       (title && cover)
     );
 
@@ -218,7 +250,10 @@
       obj.noteCard?.note_id,
       obj.noteCard?.noteId,
       obj.note?.note_id,
-      obj.note?.noteId
+      obj.note?.noteId,
+      obj.aweme_id,
+      obj.aweme_detail?.aweme_id,
+      obj.aweme?.aweme_id
     );
   }
 
@@ -245,7 +280,10 @@
       obj.video?.cover,
       obj.video?.cover?.url,
       obj.video_info?.cover,
-      obj.videoInfo?.cover
+      obj.videoInfo?.cover,
+      obj.aweme_detail?.video?.cover?.url_list?.[0],
+      obj.aweme?.video?.cover?.url_list?.[0],
+      obj.video?.cover?.url_list?.[0]
     ];
 
     const imageLists = [obj.image_list, obj.imageList, obj.images, obj.note_card?.image_list, obj.noteCard?.imageList];
@@ -291,6 +329,18 @@
     }
   }
 
+  function scanRenderData(reason) {
+    try {
+      const el = document.getElementById('RENDER_DATA');
+      if (!el || !el.textContent) return;
+      const decoded = decodeURIComponent(el.textContent);
+      const data = JSON.parse(decoded);
+      postVideos(findVideoUrlsInObject(data), reason || 'render-data');
+    } catch (e) {
+      // Ignore parse errors.
+    }
+  }
+
   function extractVideoUrlsFromText(text, apiUrl) {
     try {
       postVideos(findVideoUrlsInObject(JSON.parse(text)), apiUrl);
@@ -306,7 +356,10 @@
       url.includes('homefeed') ||
       url.includes('/api/sns/') ||
       url.includes('xhscdn') ||
-      url.includes('sns-video');
+      url.includes('sns-video') ||
+      url.includes('aweme/') ||
+      url.includes('douyinvod') ||
+      url.includes('bytecdn');
   }
 
   const originalOpen = XMLHttpRequest.prototype.open;
@@ -352,8 +405,21 @@
   };
 
   scanInitialState('initial-state:document-start');
-  document.addEventListener('DOMContentLoaded', () => scanInitialState('initial-state:domcontentloaded'), { once: true });
-  window.addEventListener('load', () => scanInitialState('initial-state:load'), { once: true });
-  setTimeout(() => scanInitialState('initial-state:delay-1500'), 1500);
-  setTimeout(() => scanInitialState('initial-state:delay-4000'), 4000);
+  scanRenderData('render-data:document-start');
+  document.addEventListener('DOMContentLoaded', () => {
+    scanInitialState('initial-state:domcontentloaded');
+    scanRenderData('render-data:domcontentloaded');
+  }, { once: true });
+  window.addEventListener('load', () => {
+    scanInitialState('initial-state:load');
+    scanRenderData('render-data:load');
+  }, { once: true });
+  setTimeout(() => {
+    scanInitialState('initial-state:delay-1500');
+    scanRenderData('render-data:delay-1500');
+  }, 1500);
+  setTimeout(() => {
+    scanInitialState('initial-state:delay-4000');
+    scanRenderData('render-data:delay-4000');
+  }, 4000);
 })();

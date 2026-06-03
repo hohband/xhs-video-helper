@@ -1,12 +1,12 @@
 {
   "appName": {
-    "message": "Xiaohongshu Video Downloader"
+    "message": "Short Video Downloader"
   },
   "appShortName": {
-    "message": "XHS Video Download"
+    "message": "Short Video Download"
   },
   "appDescription": {
-    "message": "Download videos from Xiaohongshu notes with one click, including batch downloads and watermark-free URL extraction."
+    "message": "Download videos from Xiaohongshu and Douyin with one click, including batch downloads and watermark-free URL extraction."
   },
   "refresh": {
     "message": "Detect again"
@@ -18,13 +18,13 @@
     "message": "Detecting again..."
   },
   "openXhsPage": {
-    "message": "Open a Xiaohongshu page to use this extension"
+    "message": "Open a Xiaohongshu or Douyin page to use this extension"
   },
   "openVideoPageHint": {
-    "message": "Open a Xiaohongshu page that contains a video"
+    "message": "Open a Xiaohongshu or Douyin page that contains a video"
   },
   "unableDetectRefresh": {
-    "message": "Unable to detect videos. Refresh the Xiaohongshu page."
+    "message": "Unable to detect videos. Refresh the page."
   },
   "noVideoDetected": {
     "message": "No videos detected"
@@ -144,7 +144,7 @@
     "message": "Download interrupted"
   },
   "fileNamePrefix": {
-    "message": "Xiaohongshu"
+    "message": "ShortVideo"
   },
   "unknownAuthor": {
     "message": "Unknown author"
