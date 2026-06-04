@@ -515,7 +515,9 @@ const XhsUtils = (() => {
    */
   function extractNoteId(url) {
     if (!url) return null;
-    const douyinMatch = url.match(/douyin\.com\/video\/(\d+)/i);
+    // 抖音：详情页 /video/123、图文 /note/123，以及首页弹窗播放 ?modal_id=123
+    const douyinMatch = url.match(/douyin\.com\/(?:video|note)\/(\d+)/i) ||
+                        url.match(/[?&]modal_id=(\d+)/i);
     if (douyinMatch) return douyinMatch[1];
     const match = url.match(/xiaohongshu\.com\/explore\/([a-f0-9]+)/i) ||
                   url.match(/xiaohongshu\.com\/discovery\/item\/([a-f0-9]+)/i) ||
@@ -532,7 +534,8 @@ const XhsUtils = (() => {
     if (!url) return false;
     return /xiaohongshu\.com\/explore\//i.test(url) ||
            /xiaohongshu\.com\/discovery\/item\//i.test(url) ||
-           /douyin\.com\/video\/\d+/i.test(url);
+           /douyin\.com\/(?:video|note)\/\d+/i.test(url) ||
+           /douyin\.com\/.*[?&]modal_id=\d+/i.test(url);
   }
 
   /**
@@ -553,7 +556,8 @@ const XhsUtils = (() => {
    */
   function isDouyinVideoPage(url) {
     if (!url) return false;
-    return /douyin\.com\/video\/\d+/i.test(url);
+    return /douyin\.com\/(?:video|note)\/\d+/i.test(url) ||
+           /douyin\.com\/.*[?&]modal_id=\d+/i.test(url);
   }
 
   /**

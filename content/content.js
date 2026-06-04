@@ -33,6 +33,22 @@
   /** 网络请求捕获的视频 URL 缓存 */
   const capturedVideoUrls = new Map();
 
+  /** 重新检测的去抖定时器，合并突发的 DOM 变化 / 网络捕获，避免 feed 流里频繁全页扫描 */
+  let redetectTimer = null;
+
+  /**
+   * 去抖地重新检测并注入按钮。突发事件只触发一次扫描。
+   * @param {number} delay
+   */
+  function scheduleRedetect(delay = 600) {
+    if (redetectTimer) return;
+    redetectTimer = setTimeout(() => {
+      redetectTimer = null;
+      detectVideos();
+      injectDownloadButtons();
+    }, delay);
+  }
+
   /**
    * 初始化 Content Script
    */
@@ -46,6 +62,9 @@
 
     // 监听 SPA 路由变化
     setupNavigationListener();
+
+    // 抖音 feed 流：切换视频时通常不新增 DOM 节点，需额外的"当前视频已切换"信号
+    setupActiveVideoTracking();
 
     // 监听来自 Popup / Background 的消息
     setupMessageListener();
@@ -104,11 +123,9 @@
       console.warn('[短视频下载器] PerformanceObserver 不可用:', e);
     }
 
-    // 方案 C：拦截 XHR 响应，解析 API 中的视频数据
-    interceptXHR();
-
-    // 方案 C 补充：拦截 Fetch 响应
-    interceptFetch();
+    // 注意：页面自身的 fetch/XHR 由 MAIN world 的 page-interceptor.js 拦截，
+    // 结果经 postMessage 传回（见 setupPageInterceptorBridge）。content script
+    // 运行在 ISOLATED world，patch 这里的 fetch/XHR 碰不到页面请求，故不再重复拦截。
   }
 
   /**
@@ -176,8 +193,7 @@
       }
 
       if (hasNewVideo) {
-        detectVideos();
-        injectDownloadButtons();
+        scheduleRedetect();
       }
     });
   }
@@ -224,324 +240,6 @@
   }
 
   /**
-   * 拦截 XMLHttpRequest 响应
-   */
-  function interceptXHR() {
-    const originalOpen = XMLHttpRequest.prototype.open;
-    const originalSend = XMLHttpRequest.prototype.send;
-
-    XMLHttpRequest.prototype.open = function (method, url, ...args) {
-      this._xhsUrl = url;
-      return originalOpen.call(this, method, url, ...args);
-    };
-
-    XMLHttpRequest.prototype.send = function (...args) {
-      this.addEventListener('load', function () {
-        try {
-          const url = this._xhsUrl || '';
-          // 检测小红书/抖音 API 响应中的视频数据
-          if (url.includes('xhscdn') || url.includes('sns-video') || url.includes('note/') || url.includes('feed') ||
-              url.includes('aweme/') || url.includes('douyinvod') || url.includes('bytecdn')) {
-            const contentType = this.getResponseHeader('content-type') || '';
-            if (contentType.includes('application/json')) {
-              const responseText = this.responseText;
-              if (responseText) {
-                extractVideoUrlsFromApiResponse(responseText, url);
-              }
-            }
-          }
-        } catch (e) {
-          // 静默处理错误
-        }
-      }, { once: true });
-      return originalSend.apply(this, args);
-    };
-  }
-
-  /**
-   * 拦截 Fetch 响应
-   */
-  function interceptFetch() {
-    const originalFetch = window.fetch;
-    window.fetch = async function (...args) {
-      const response = await originalFetch.apply(this, args);
-      try {
-        const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-        if (url.includes('note/') || url.includes('feed') || url.includes('homefeed') ||
-            url.includes('aweme/') || url.includes('douyinvod') || url.includes('bytecdn')) {
-          const cloned = response.clone();
-          cloned.text().then((text) => {
-            extractVideoUrlsFromApiResponse(text, url);
-          }).catch(() => {});
-        }
-      } catch (e) {
-        // 静默处理错误
-      }
-      return response;
-    };
-  }
-
-  /**
-   * 从 API 响应文本中提取视频 URL
-   * @param {string} responseText - API 响应文本
-   * @param {string} apiUrl - API URL
-   */
-  function extractVideoUrlsFromApiResponse(responseText, apiUrl) {
-    try {
-      const data = JSON.parse(responseText);
-      const videoUrls = findVideoUrlsInObject(data);
-      for (const vInfo of videoUrls) {
-        if (upsertCapturedVideo(vInfo, 'api', { apiUrl })) {
-          console.log('[短视频下载器] API 响应中提取视频 URL:', vInfo.url);
-        }
-      }
-    } catch (e) {
-      // 非 JSON 响应，忽略
-    }
-  }
-
-  /**
-   * 递归查找对象中的视频 URL
-   * @param {any} obj - 待搜索的对象
-   * @param {number} depth - 递归深度
-   * @returns {Array} 找到的视频信息列表
-   */
-  function findVideoUrlsInObject(obj, depth = 0, context = {}) {
-    const results = [];
-    if (depth > 10 || !obj) return results;
-
-    if (typeof obj === 'string') {
-      if (XhsUtils.isVideoUrl(obj)) {
-        const cleanUrl = XhsUtils.tryRemoveWatermark(obj);
-        results.push({
-          url: cleanUrl,
-          originalUrl: obj,
-          noWatermark: cleanUrl !== obj,
-          ...context
-        });
-      }
-      return results;
-    }
-
-    if (Array.isArray(obj)) {
-      for (const item of obj) {
-        results.push(...findVideoUrlsInObject(item, depth + 1, context));
-      }
-      return results;
-    }
-
-    if (typeof obj === 'object') {
-      const nextContext = extractVideoContext(obj, context);
-      // 检查常见的小红书/抖音视频数据结构字段
-      const videoKeys = ['url', 'stream_url', 'streamUrl', 'master_url',
-                         'masterUrl', 'backup_urls', 'backupUrls',
-                         'video_url', 'videoUrl', 'media_url', 'mediaUrl',
-                         'mp4_url', 'h264_url', 'h265_url', 'play_url',
-                         'download_url', 'main_url', 'url_default', 'url_list',
-                         'origin_video_key', 'consumer', 'origin_video',
-                         'no_watermark',
-                         // 抖音字段
-                         'play_addr', 'download_addr', 'bit_rate',
-                         'play_api', 'download_suffix_logo_addr'];
-
-      for (const key of videoKeys) {
-        if (obj[key]) {
-          if (typeof obj[key] === 'string' && XhsUtils.isVideoUrl(obj[key])) {
-            const cleanUrl = XhsUtils.tryRemoveWatermark(obj[key]);
-            results.push({
-              url: cleanUrl,
-              originalUrl: obj[key],
-              noWatermark: cleanUrl !== obj[key],
-              ...nextContext
-            });
-          } else if (Array.isArray(obj[key])) {
-            for (const item of obj[key]) {
-              const url = typeof item === 'string' ? item : (item?.url || item?.master_url || item?.masterUrl || item?.video_url || item?.videoUrl || '');
-              if (XhsUtils.isVideoUrl(url)) {
-                const cleanUrl = XhsUtils.tryRemoveWatermark(url);
-                results.push({
-                  url: cleanUrl,
-                  originalUrl: url,
-                  noWatermark: cleanUrl !== url,
-                  ...nextContext
-                });
-              }
-            }
-          } else if (typeof obj[key] === 'object' && obj[key]) {
-            const subUrl = obj[key].url || obj[key].master_url || obj[key].masterUrl || obj[key].video_url || obj[key].videoUrl || '';
-            if (XhsUtils.isVideoUrl(subUrl)) {
-              const cleanUrl = XhsUtils.tryRemoveWatermark(subUrl);
-              results.push({
-                url: cleanUrl,
-                originalUrl: subUrl,
-                noWatermark: cleanUrl !== subUrl,
-                ...nextContext
-              });
-            }
-          }
-        }
-      }
-
-      // 递归搜索其他字段
-      for (const value of Object.values(obj)) {
-        if (typeof value === 'object' || Array.isArray(value)) {
-          results.push(...findVideoUrlsInObject(value, depth + 1, nextContext));
-        }
-      }
-    }
-
-    return results;
-  }
-
-  /**
-   * 从当前对象提取可继承的视频元信息
-   * @param {object} obj
-   * @param {object} context
-   * @returns {object}
-   */
-  function extractVideoContext(obj, context = {}) {
-    const noteId = firstTrustedNoteId(obj);
-    const title = firstNonEmpty(
-      obj.note_card?.display_title,
-      obj.note_card?.title,
-      obj.noteCard?.displayTitle,
-      obj.noteCard?.title,
-      obj.display_title,
-      obj.displayTitle,
-      obj.title,
-      obj.desc,
-      // 抖音字段
-      obj.aweme_detail?.desc,
-      obj.aweme?.desc
-    );
-    const author = firstNonEmpty(
-      obj.user?.nickname,
-      obj.user?.nick_name,
-      obj.user?.name,
-      obj.author?.nickname,
-      obj.author?.name,
-      obj.note_card?.user?.nickname,
-      obj.note_card?.user?.nick_name,
-      obj.noteCard?.user?.nickname,
-      // 抖音字段
-      obj.aweme?.author?.nickname,
-      obj.aweme_detail?.author?.nickname
-    );
-    const cover = firstVideoCover(obj);
-    const hasCardScope = Boolean(
-      noteId ||
-      obj.note_card ||
-      obj.noteCard ||
-      obj.video ||
-      obj.video_info ||
-      obj.videoInfo ||
-      obj.aweme ||
-      obj.aweme_detail ||
-      (title && cover)
-    );
-
-    return {
-      noteId: noteId || context.noteId || '',
-      noteIdTrusted: Boolean(noteId || context.noteIdTrusted),
-      noteIdSource: noteId ? 'explicit' : (context.noteIdSource || ''),
-      title: title || context.title || '',
-      author: author || context.author || '',
-      cover: hasCardScope && cover ? cover : (context.cover || '')
-    };
-  }
-
-  /**
-   * 只接受小红书明确笔记字段或抖音 aweme_id，不使用裸 id，避免把列表/容器 id 当作 noteId。
-   * @param {object} obj
-   * @returns {string}
-   */
-  function firstTrustedNoteId(obj) {
-    return firstNonEmpty(
-      obj.note_id,
-      obj.noteId,
-      obj.note_card?.note_id,
-      obj.note_card?.noteId,
-      obj.noteCard?.note_id,
-      obj.noteCard?.noteId,
-      obj.note?.note_id,
-      obj.note?.noteId,
-      // 抖音字段
-      obj.aweme_id,
-      obj.aweme?.aweme_id,
-      obj.aweme_detail?.aweme_id
-    );
-  }
-
-  /**
-   * 获取第一个非空值
-   * @param {...any} values
-   * @returns {string}
-   */
-  function firstNonEmpty(...values) {
-    for (const value of values) {
-      if (typeof value === 'string' && value.trim()) return value.trim();
-      if (typeof value === 'number') return String(value);
-    }
-    return '';
-  }
-
-  /**
-   * 从常见小红书/抖音字段中获取封面图
-   * @param {object} obj
-   * @returns {string}
-   */
-  function firstVideoCover(obj) {
-    const candidates = [
-      obj.cover,
-      obj.cover?.url,
-      obj.cover?.url_default,
-      obj.cover?.urlDefault,
-      obj.cover?.url_pre,
-      obj.image,
-      obj.image?.url,
-      obj.note_card?.cover,
-      obj.note_card?.cover?.url,
-      obj.noteCard?.cover,
-      obj.video?.cover,
-      obj.video?.cover?.url,
-      obj.video_info?.cover,
-      obj.videoInfo?.cover,
-      // 抖音字段
-      obj.aweme?.video?.cover?.url_list?.[0],
-      obj.aweme?.video?.origin_cover?.url_list?.[0],
-      obj.aweme_detail?.video?.cover?.url_list?.[0],
-      obj.aweme_detail?.video?.origin_cover?.url_list?.[0]
-    ];
-
-    const imageLists = [obj.image_list, obj.imageList, obj.images, obj.note_card?.image_list, obj.noteCard?.imageList];
-    for (const list of imageLists) {
-      if (Array.isArray(list) && list.length > 0) {
-        candidates.push(list[0]?.url, list[0]?.url_default, list[0]?.urlDefault, list[0]?.url_pre, list[0]?.trace_id);
-      }
-    }
-
-    for (const candidate of candidates) {
-      const url = normalizeCoverUrl(candidate);
-      if (url) return url;
-    }
-    return '';
-  }
-
-  /**
-   * 标准化封面 URL，排除视频资源
-   * @param {any} value
-   * @returns {string}
-   */
-  function normalizeCoverUrl(value) {
-    const url = typeof value === 'string' ? value : '';
-    if (!url || XhsUtils.isVideoUrl(url)) return '';
-    if (/(avatar|icon|sprite|logo|placeholder)/i.test(url)) return '';
-    if (url.startsWith('//')) return `https:${url}`;
-    if (/^https?:\/\//i.test(url) || url.startsWith('data:image/')) return url;
-    return '';
-  }
-
-  /**
    * 递归遍历 Shadow DOM 查找元素
    * @param {string} selector - CSS 选择器
    * @returns {Array<HTMLElement>}
@@ -561,6 +259,51 @@
   }
 
   /**
+   * 判断当前页面是否为抖音 feed 流（首页/推荐等无明确视频 ID 的滚动场景）。
+   * 这类页面同时存在多个预加载的相邻视频，必须只锁定当前在播的那个。
+   * @returns {boolean}
+   */
+  function isDouyinFeedContext() {
+    return XhsUtils.detectPlatform(window.location.href) === 'douyin' &&
+      !XhsUtils.isNotePage(window.location.href);
+  }
+
+  /**
+   * 判断某个 video 元素是否为"当前正在观看"的视频：
+   * 居中可见且处于播放状态（或已有播放进度）。用于在 feed 流中排除
+   * 上/下预加载的相邻视频。
+   * @param {HTMLVideoElement} videoEl
+   * @returns {boolean}
+   */
+  function isLikelyActiveVideo(videoEl) {
+    if (!videoEl) return false;
+    const rect = videoEl.getBoundingClientRect();
+    if (rect.width < 120 || rect.height < 120) return false;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const centerInView = cx >= 0 && cx <= vw && cy >= 0 && cy <= vh;
+    if (!centerInView) return false;
+    const playing = !videoEl.paused && !videoEl.ended && videoEl.readyState >= 2;
+    return playing || videoEl.currentTime > 0;
+  }
+
+  /**
+   * 获取本次检测应处理的 video 元素集合。
+   * 抖音 feed 流只返回当前在播的视频，避免把预加载的相邻视频也检测进来。
+   * @returns {Array<HTMLVideoElement>}
+   */
+  function getRelevantVideoElements() {
+    const all = querySelectorAllDeep('video');
+    if (isDouyinFeedContext()) {
+      const active = all.filter(isLikelyActiveVideo);
+      if (active.length > 0) return active;
+    }
+    return all;
+  }
+
+  /**
    * 检测页面中的视频元素
    * 支持常规 DOM、Shadow DOM、Canvas 播放器
    */
@@ -568,7 +311,7 @@
     const videos = [];
 
     // 方案 B-1：从 DOM 中查找 <video> 标签（含 Shadow DOM）
-    const videoElements = querySelectorAllDeep('video');
+    const videoElements = getRelevantVideoElements();
 
     for (const videoEl of videoElements) {
       const info = extractVideoInfoFromElement(videoEl);
@@ -594,9 +337,13 @@
     const capturedValues = Array.from(capturedVideoUrls.values());
     const isNotePage = XhsUtils.isNotePage(window.location.href);
     const structuredCaptured = capturedValues.filter(hasStructuredVideoInfo);
-    const capturedToMerge = isNotePage || structuredCaptured.length === 0
-      ? capturedValues
-      : structuredCaptured;
+    // 抖音 feed 流：不要把网络捕获里所有（含预加载的相邻）视频都列出来，
+    // 只保留上面从当前在播 video 元素提取到的结果，否则列表会混入错误视频。
+    const capturedToMerge = isDouyinFeedContext()
+      ? []
+      : (isNotePage || structuredCaptured.length === 0
+        ? capturedValues
+        : structuredCaptured);
 
     // 合并网络请求捕获的视频 URL
     for (const info of capturedToMerge) {
@@ -1163,34 +910,23 @@
       let shouldRedetect = false;
 
       for (const mutation of mutations) {
-        if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
-          for (const node of mutation.addedNodes) {
-            if (node.nodeType === Node.ELEMENT_NODE) {
-              // 检查是否有新增的 video 元素
-              if (node.tagName === 'VIDEO' || node.querySelector?.('video')) {
-                shouldRedetect = true;
-                break;
-              }
-              // 检查是否有新增的笔记卡片或媒体内容（适配随机类名）
-              const html = node.outerHTML?.toLowerCase() || '';
-              if (html.includes('<video') ||
-                  html.includes('img') && html.includes('span') ||
-                  node.tagName === 'IMG') {
-                shouldRedetect = true;
-                break;
-              }
-            }
+        if (mutation.type !== 'childList' || mutation.addedNodes.length === 0) continue;
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType !== Node.ELEMENT_NODE) continue;
+          // 只在真正出现视频 / 画布播放器时重新检测。原先用 outerHTML 序列化
+          // 整个子树、并以 img+span 作为触发条件，在抖音无限滚动 feed 上会被
+          // 每个图文卡片插入持续触发，导致反复全页扫描卡顿。
+          if (node.tagName === 'VIDEO' || node.tagName === 'CANVAS' ||
+              node.querySelector?.('video, canvas')) {
+            shouldRedetect = true;
+            break;
           }
         }
         if (shouldRedetect) break;
       }
 
       if (shouldRedetect) {
-        // 延迟检测，等待内容渲染
-        setTimeout(() => {
-          detectVideos();
-          injectDownloadButtons();
-        }, 500);
+        scheduleRedetect();
       }
     });
 
@@ -1198,6 +934,17 @@
       childList: true,
       subtree: true
     });
+  }
+
+  /**
+   * 监听抖音当前播放视频的切换。
+   * feed 流里上下滑动到的相邻视频通常已预加载在 DOM 中，切换时不触发
+   * MutationObserver；改用媒体 'play' 事件（捕获阶段，因为媒体事件不冒泡）
+   * 作为"当前视频已切换"的信号，去抖后重新检测。
+   */
+  function setupActiveVideoTracking() {
+    if (XhsUtils.detectPlatform(window.location.href) !== 'douyin') return;
+    document.addEventListener('play', () => scheduleRedetect(300), true);
   }
 
   /**
@@ -1296,8 +1043,16 @@
    * 在视频/Canvas 元素旁注入下载按钮
    */
   function injectDownloadButtons() {
-    // 为 <video> 标签注入按钮（含 Shadow DOM）
-    const videoElements = querySelectorAllDeep('video');
+    // 抖音：不在页面上注入下载按钮。注入按钮需要给播放器容器设置
+    // position:relative 并 appendChild，这次 DOM 改动会在首次加载时打断
+    // 抖音播放器初始化（表现为黑屏只有声音，刷新后才恢复）；且该按钮拿到的
+    // 往往是页面 URL，下载下来是 .html。检测逻辑仍照常运行，改由插件弹窗下载。
+    if (XhsUtils.detectPlatform(window.location.href) === 'douyin') {
+      return;
+    }
+
+    // 为 <video> 标签注入按钮（含 Shadow DOM）。抖音 feed 流只给当前在播视频注入。
+    const videoElements = getRelevantVideoElements();
     for (const videoEl of videoElements) {
       if (processedElements.has(videoEl)) continue;
       let container = findVideoContainer(videoEl);

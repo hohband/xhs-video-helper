@@ -1,6 +1,9 @@
 # Generated analysis data
 .understand-anything/
 
+# Chrome-generated declarativeNetRequest artifacts (created when loading unpacked)
+_metadata/
+
 # OS
 .DS_Store
 

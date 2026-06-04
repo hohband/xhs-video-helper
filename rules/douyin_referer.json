@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "referer", "operation": "set", "value": "https://www.douyin.com/" }
+      ]
+    },
+    "condition": {
+      "requestDomains": ["douyinvod.com", "toutiaovod.com", "bytecdn.cn", "pstatp.com"],
+      "resourceTypes": ["media", "other", "xmlhttprequest"]
+    }
+  }
+]
