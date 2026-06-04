@@ -8,6 +8,14 @@
   if (window.__XHS_VIDEO_DOWNLOADER_INTERCEPTOR__) return;
   window.__XHS_VIDEO_DOWNLOADER_INTERCEPTOR__ = true;
 
+  // 抖音播放器内置防篡改检测：一旦发现 window.fetch / XMLHttpRequest.prototype
+  // 不再是原生函数，就会禁用 MSE 视频轨（表现为"只有声音没有画面"）。
+  // 因此在抖音域名下绝不覆盖这些全局对象，改为完全依赖被动方式：
+  //   1) RENDER_DATA / __INITIAL_STATE__ 的只读扫描（下方仍会执行）
+  //   2) background.js 的 webRequest 被动抓取真实媒体 URL
+  //   3) content.js 的 PerformanceObserver
+  const IS_DOUYIN = /(^|\.)douyin\.com$/i.test(location.hostname);
+
   const MESSAGE_SOURCE = 'xhs-video-downloader-page';
   const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m3u8'];
   const NON_VIDEO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.woff', '.woff2', '.ttf', '.html', '.json'];
@@ -351,58 +359,63 @@
 
   function shouldInspectUrl(url) {
     if (!url || typeof url !== 'string') return false;
-    return url.includes('note/') ||
-      url.includes('feed') ||
+    // 只检查可能返回 JSON 的 API 端点。绝不匹配裸媒体 CDN 域名
+    // （xhscdn / sns-video / douyinvod / bytecdn）——否则会对视频字节流
+    // 执行 clone().text()，缓冲整段视频，拖垮甚至阻断播放。
+    // 真实媒体 URL 仍由 content.js 的 PerformanceObserver 捕获，不会遗漏。
+    return url.includes('/api/sns/') ||
       url.includes('homefeed') ||
-      url.includes('/api/sns/') ||
-      url.includes('xhscdn') ||
-      url.includes('sns-video') ||
+      url.includes('note/') ||
       url.includes('aweme/') ||
-      url.includes('douyinvod') ||
-      url.includes('bytecdn');
+      url.includes('feed');
   }
 
-  const originalOpen = XMLHttpRequest.prototype.open;
-  const originalSend = XMLHttpRequest.prototype.send;
+  // 仅在非抖音站点（小红书）覆盖 fetch/XHR。抖音下跳过，避免触发防篡改保护。
+  if (!IS_DOUYIN) {
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
 
-  XMLHttpRequest.prototype.open = function (method, url, ...args) {
-    this.__xhsVideoDownloaderUrl = typeof url === 'string' ? url : (url?.toString?.() || '');
-    return originalOpen.call(this, method, url, ...args);
-  };
+    XMLHttpRequest.prototype.open = function (method, url, ...args) {
+      this.__xhsVideoDownloaderUrl = typeof url === 'string' ? url : (url?.toString?.() || '');
+      return originalOpen.call(this, method, url, ...args);
+    };
 
-  XMLHttpRequest.prototype.send = function (...args) {
-    this.addEventListener('load', function () {
+    XMLHttpRequest.prototype.send = function (...args) {
+      this.addEventListener('load', function () {
+        try {
+          const url = this.__xhsVideoDownloaderUrl || '';
+          if (!shouldInspectUrl(url)) return;
+          const contentType = this.getResponseHeader('content-type') || '';
+          if (contentType.includes('json') || /^\s*[\[{]/.test(this.responseText || '')) {
+            extractVideoUrlsFromText(this.responseText, url);
+          }
+        } catch (e) {
+          // Keep the host page unaffected.
+        }
+      }, { once: true });
+
+      return originalSend.apply(this, args);
+    };
+
+    const originalFetch = window.fetch;
+    window.fetch = async function (...args) {
+      const response = await originalFetch.apply(this, args);
       try {
-        const url = this.__xhsVideoDownloaderUrl || '';
-        if (!shouldInspectUrl(url)) return;
-        const contentType = this.getResponseHeader('content-type') || '';
-        if (contentType.includes('json') || /^\s*[\[{]/.test(this.responseText || '')) {
-          extractVideoUrlsFromText(this.responseText, url);
+        const request = args[0];
+        const url = typeof request === 'string' ? request : (request?.url || request?.toString?.() || '');
+        const contentType = (response.headers?.get?.('content-type') || '').toLowerCase();
+        // 仅在 JSON / 文本 API 响应上扫描；绝不 clone 视频等二进制流。
+        if (shouldInspectUrl(url) && (contentType.includes('json') || contentType.includes('text'))) {
+          response.clone().text()
+            .then((text) => extractVideoUrlsFromText(text, url))
+            .catch(() => {});
         }
       } catch (e) {
         // Keep the host page unaffected.
       }
-    }, { once: true });
-
-    return originalSend.apply(this, args);
-  };
-
-  const originalFetch = window.fetch;
-  window.fetch = async function (...args) {
-    const response = await originalFetch.apply(this, args);
-    try {
-      const request = args[0];
-      const url = typeof request === 'string' ? request : (request?.url || request?.toString?.() || '');
-      if (shouldInspectUrl(url)) {
-        response.clone().text()
-          .then((text) => extractVideoUrlsFromText(text, url))
-          .catch(() => {});
-      }
-    } catch (e) {
-      // Keep the host page unaffected.
-    }
-    return response;
-  };
+      return response;
+    };
+  }
 
   scanInitialState('initial-state:document-start');
   scanRenderData('render-data:document-start');

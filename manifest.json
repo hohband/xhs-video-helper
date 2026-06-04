@@ -7,9 +7,19 @@
   "permissions": [
     "downloads",
     "webRequest",
+    "declarativeNetRequest",
     "storage",
     "activeTab"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "douyin_referer",
+        "enabled": true,
+        "path": "rules/douyin_referer.json"
+      }
+    ]
+  },
   "host_permissions": [
     "*://xiaohongshu.com/*",
     "*://*.xiaohongshu.com/*",
